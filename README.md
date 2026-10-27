@@ -15,6 +15,7 @@ so101/
 scripts/
   control.py    drive the arm in the MuJoCo viewer
   scripted_pick.py  hand-written pick through the RL action space: checks SO101Pick-v0 is solvable
+  scripted_toss.py  the same pick, then throws the cube straight up
 ```
 
 ## Setup
@@ -111,6 +112,18 @@ runs a hand-written pick (align above the cube, descend, close, lift and carry; 
 the obs and action above, and exits 1 below 90% success. It's at 100% over 200 episodes, ~4.5 s per pick.
 Its moves are speed- and acceleration-limited and the gripper ramps open and shut, which is also what
 keeps it from knocking the cube.
+
+```
+.venv/bin/python -m scripts.scripted_toss
+.venv/bin/python -m scripts.scripted_toss --episodes 5 --render --speed 0.5
+```
+
+picks the cube up the same way, then throws it: it carries the cube to 0.28 m out and 10 cm up, points
+the gripper straight out with the jaws closing sideways (so nothing is above or below the cube), accelerates
+straight up, and opens the jaws and brakes once the cube is moving at 1 m/s. The cube flies ~5 cm above the
+jaws and falls back between them to the floor. It needs a bigger action step than the pick (`max_move` 0.08,
+so up to 1.6 m/s); faster throws than 1 m/s don't work cleanly, as the servos top out at ~1.3 m/s and lag
+their targets by ~2 steps, which carries the target to the top of the reach. 100% over 200 episodes.
 
 **Smooth motion and viewing.** Each env step ramps the joint targets from the last step's to the new
 ones (`ramp_ctrl`, on by default), like a servo's motion profile: without it the stiff servos lurch to each

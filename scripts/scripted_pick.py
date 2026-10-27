@@ -52,9 +52,10 @@ ACCEL = 0.1  # change in speed per step: full speed after 6 steps (0.3 s)
 GRIP_RATE = 0.05  # change in open fraction per step: open <-> shut in ~8 steps (0.4 s)
 
 
-def make_env(render=False, speed=1.0):
-    env = gym.make("SO101Pick-v0", render_mode="human" if render else None, playback_speed=speed)
-    return TipActionWrapper(env, solver=PoseIK, mode="delta", max_move=MAX_MOVE, max_turn=MAX_TURN)
+def make_env(render=False, speed=1.0, max_move=MAX_MOVE, max_steps=None):
+    env = gym.make("SO101Pick-v0", render_mode="human" if render else None, playback_speed=speed,
+                   max_episode_steps=max_steps)
+    return TipActionWrapper(env, solver=PoseIK, mode="delta", max_move=max_move, max_turn=MAX_TURN)
 
 
 @dataclass
@@ -62,6 +63,7 @@ class View:
     """The parts of the observation the script uses."""
     grasp: np.ndarray  # point between the jaws (m)
     cube: np.ndarray  # cube centre (m)
+    cube_velocity: np.ndarray  # m/s
     goal: np.ndarray  # where the cube should end up (m)
     pitch: float  # gripper angle below horizontal (rad)
     roll: float  # wrist roll (rad)
@@ -76,6 +78,7 @@ class View:
         return cls(
             grasp=obs[OBS["grasp"]],
             cube=obs[OBS["cube_pos"]],
+            cube_velocity=obs[OBS["cube_vel"]],
             goal=obs[OBS["goal"]],
             pitch=obs[-2],  # TipActionWrapper appends the commanded pose: x, y, z, pitch, roll
             roll=obs[-1],
@@ -95,7 +98,9 @@ class Command:
 
 
 class ScriptedPick:
-    def __init__(self):
+    def __init__(self, max_move=MAX_MOVE):
+        # the env's action step may be bigger than MAX_MOVE (e.g. for a throw); the motion stays the same
+        self._action_scale = np.r_[[MAX_MOVE / max_move] * 3, 1.0, 1.0]
         self.reset()
 
     def reset(self):
@@ -181,7 +186,11 @@ class ScriptedPick:
         if self._grip is None:
             self._grip = v.open_fraction  # start from where the gripper is
         self._grip += float(np.clip(command.grip - self._grip, -GRIP_RATE, GRIP_RATE))
-        return np.r_[self._velocity, self._grip].astype(np.float32)
+        return self._action()
+
+    def _action(self):
+        """The action for the current velocity (in fractions of MAX_MOVE / MAX_TURN) and open fraction."""
+        return np.r_[self._velocity * self._action_scale, self._grip].astype(np.float32)
 
 
 def run_episode(env, policy, seed):
