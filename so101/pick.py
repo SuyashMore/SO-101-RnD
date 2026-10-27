@@ -22,7 +22,7 @@ def _yaw(mat):
 
 
 class SO101PickEnv(SO101Env):
-    """Pick up the cube and lift it to a goal above where it started.
+    """Pick up the cube and carry it to a goal in the air.
 
     Action: 6 values in [-1, 1], one per ARM_JOINTS then the gripper (-1 closed, 1 open), mapped onto
     the actuators' ctrlrange: the SO101ReachEnv(control_gripper=True) convention, so TipActionWrapper
@@ -43,15 +43,15 @@ class SO101PickEnv(SO101Env):
     ground_collision (arm vs itself / the floor; the cube's contacts don't count).
 
     Each reset puts the cube flat at any yaw, `cube_dist` m from the base (uniform over the area) and
-    `cube_angle` rad to the side, with the goal `lift_height` above it (shown by the red target ball), and
-    the arm near its home pose. The default area is where the gripper can point straight down at the cube
+    `cube_angle` rad to the side, and the goal (shown by the red target ball) independently over the same
+    area with the cube's centre `goal_height` m up, and the arm near its home pose. The default area is where the gripper can point straight down at the cube
     (within ~0.3 m) without the wrist hitting the shoulder (beyond ~0.17 m).
     """
 
-    def __init__(self, frame_skip=25, cube_dist=(0.18, 0.30), cube_angle=(-np.pi / 4, np.pi / 4), lift_height=0.1,
-                 success_dist=0.02, **kwargs):
+    def __init__(self, frame_skip=25, cube_dist=(0.18, 0.30), cube_angle=(-np.pi / 4, np.pi / 4),
+                 goal_height=(0.05, 0.15), success_dist=0.02, **kwargs):
         self.cube_dist, self.cube_angle = cube_dist, cube_angle
-        self.lift_height = lift_height
+        self.goal_height = goal_height
         self.success_dist = success_dist
         super().__init__(_ends[-1], frame_skip, control_gripper=True, **kwargs)
         m = self.model
@@ -92,15 +92,19 @@ class SO101PickEnv(SO101Env):
             self._goal - cube,
         ])
 
+    def _sample_spot(self):
+        """Random (x, y), uniform over the area `cube_dist` m from the base and `cube_angle` rad to the side."""
+        r = np.sqrt(self.np_random.uniform(*np.square(self.cube_dist)))
+        angle = self.np_random.uniform(*self.cube_angle)
+        return r * np.cos(angle), r * np.sin(angle)
+
     def reset_model(self):
         qpos, qvel = self.init_qpos.copy(), self.init_qvel.copy()
         qpos[self._qpos_ids] += self.np_random.uniform(-0.1, 0.1, size=len(ARM_JOINTS))
-        r = np.sqrt(self.np_random.uniform(*np.square(self.cube_dist)))
-        angle = self.np_random.uniform(*self.cube_angle)
-        x, y = r * np.cos(angle), r * np.sin(angle)
+        x, y = self._sample_spot()
         yaw = self.np_random.uniform(-np.pi, np.pi)
         qpos[self._cube_qpos: self._cube_qpos + 7] = [x, y, CUBE_HALF, np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
-        self._goal = np.array([x, y, CUBE_HALF + self.lift_height])
+        self._goal = np.r_[self._sample_spot(), CUBE_HALF + self.np_random.uniform(*self.goal_height)]
         self.data.mocap_pos[0] = self._goal
         self.set_state(qpos, qvel)
         return self._get_obs()
@@ -112,8 +116,6 @@ class SO101PickEnv(SO101Env):
         self_collision, ground_collision = self._collisions()
         info = dict(success=float(success), cube_to_goal=cube_to_goal, grasped=all(self._jaw_contacts()),
                     self_collision=self_collision, ground_collision=ground_collision)
-        if self.render_mode == "human":
-            self.render()
         return self._get_obs(), float(success), False, False, info
 
 

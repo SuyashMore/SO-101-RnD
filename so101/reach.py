@@ -76,8 +76,6 @@ class SO101ReachEnv(SO101Env):
         self_collision, ground_collision = self._collisions()
         info = dict(distance=dist, success=float(success),
                     self_collision=self_collision, ground_collision=ground_collision)
-        if self.render_mode == "human":
-            self.render()
         return self._get_obs(), reward, False, False, info
 
 

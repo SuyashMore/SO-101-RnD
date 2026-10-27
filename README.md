@@ -92,7 +92,8 @@ env = TipActionWrapper(gym.make("SO101Pick-v0"), solver=PoseIK, mode="delta", ma
 ```
 
 The cube starts flat at any yaw, 0.18-0.30 m from the base and up to 45 deg to either side (where the
-gripper can point straight down at it); the goal (red ball) is 10 cm above it.
+gripper can point straight down at it). The goal (red ball) is placed independently over the same area,
+5-15 cm up (`cube_dist`, `cube_angle`, `goal_height`).
 Action: SO101Reach-v0's with `control_gripper`, so the tip-pose wrapper above works on it; with these
 settings x, y, z, pitch, roll deltas and the gripper's open fraction.
 Obs (38; `so101.pick.OBS` has the slices by name): arm + gripper angles and velocities, grasp point (between
@@ -106,10 +107,15 @@ Reward: a sparse placeholder (1 per step with the cube within 2 cm of the goal).
 .venv/bin/python -m scripts.scripted_pick --episodes 5 --render --speed 0.5
 ```
 
-runs a hand-written pick (align above the cube, descend, close, lift; retry on a drop) using only the obs
-and action above, and exits 1 below 90% success. It's at 100% over 100 episodes, ~4 s (80 steps) per pick.
+runs a hand-written pick (align above the cube, descend, close, lift and carry; retry on a drop) using only
+the obs and action above, and exits 1 below 90% success. It's at 100% over 200 episodes, ~4.5 s per pick.
 Its moves are speed- and acceleration-limited and the gripper ramps open and shut, which is also what
-keeps it from knocking the cube. `--render` plays back in real time, `--speed` scales that.
+keeps it from knocking the cube.
+
+**Smooth motion and viewing.** Each env step ramps the joint targets from the last step's to the new
+ones (`ramp_ctrl`, on by default), like a servo's motion profile: without it the stiff servos lurch to each
+new target 20 times a second. With `render_mode="human"` the window redraws at `view_fps` (60) and plays
+back in real time, scaled by `playback_speed` (`--speed` in the script).
 
 **Gripper pads.** MuJoCo collides a mesh as its convex hull, and the jaws' hulls bulge into the gap between
 the fingers, so a held cube gets squeezed out. `so101.env.load_model` adds flat box pads on the jaws' real

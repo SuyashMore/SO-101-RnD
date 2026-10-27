@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import time
+
 import mujoco
 import numpy as np
 from gymnasium import spaces
@@ -67,12 +69,25 @@ class SO101Env(MujocoEnv):
     position actuators (absolute joint targets, like the real STS3215 servos), then with
     `control_gripper` the gripper in [-1, 1] (-1 closed, 1 open); otherwise the gripper is held at the
     middle of its range. Subclasses implement `_get_obs`, `reset_model` and `step` (calling `_act`).
+
+    With `ramp_ctrl`, the joint targets ramp linearly over each control step from the last step's targets
+    to the new ones, like a servo's motion profile; without it the stiff servos lurch to each new target and
+    ring, 20 times a second, so the arm judders even when the targets follow a smooth path.
+
+    With render_mode "human", the window redraws `view_fps` times a second of sim time (not just once
+    per control step) and plays back at `playback_speed` x real time (gymnasium's viewer would draw as
+    fast as it can).
     """
 
     metadata = {"render_modes": ["human", "rgb_array", "depth_array"], "render_fps": 20}
 
-    def __init__(self, obs_size, frame_skip=25, control_gripper=False, **kwargs):  # 0.002s timestep -> 20 Hz
+    def __init__(self, obs_size, frame_skip=25, control_gripper=False, ramp_ctrl=True, view_fps=60,
+                 playback_speed=1.0, **kwargs):  # 0.002s timestep, frame_skip 25 -> 20 Hz control
         self.control_gripper = control_gripper
+        self.ramp_ctrl = ramp_ctrl
+        self._ctrl_from = None  # joint targets the next step ramps from; None: the joints' positions
+        self.view_fps, self.playback_speed = view_fps, playback_speed
+        self._frame_due = None  # wall time the next "human" frame should show
         self._n_act = len(ARM_JOINTS) + control_gripper
         obs_space = spaces.Box(-np.inf, np.inf, shape=(obs_size,), dtype=np.float64)
         super().__init__(
@@ -89,6 +104,7 @@ class SO101Env(MujocoEnv):
         self._tip = self.model.site("gripperframe").id
         self._arm_bodies = np.flatnonzero(self.model.body_rootid == self.model.body("base").id)
         self._floor = self.model.geom("floor").id
+        self._ctrl_qpos = self.model.jnt_qposadr[self.model.actuator_trnid[:, 0]]  # each actuator's joint
 
     def _initialize_simulation(self):
         model = load_model(self.fullpath)
@@ -109,7 +125,38 @@ class SO101Env(MujocoEnv):
         action = np.clip(action, -1.0, 1.0)
         ctrl = self._ctrl_mid.copy()  # without control_gripper, the gripper stays at the middle of its range
         ctrl[: self._n_act] += action * self._ctrl_half[: self._n_act]
-        self.do_simulation(ctrl, self.frame_skip)
+        start = self.data.qpos[self._ctrl_qpos] if self._ctrl_from is None else self._ctrl_from
+        self._ctrl_from = ctrl
+        if self.ramp_ctrl:  # one row of targets per physics step
+            ctrls = start + np.linspace(0, 1, self.frame_skip + 1)[1:, None] * (ctrl - start)
+        else:
+            ctrls = np.broadcast_to(ctrl, (self.frame_skip, len(ctrl)))
+        if self.render_mode != "human":
+            self._simulate(ctrls)
+            return
+        # in chunks of ~1/view_fps s of sim, each drawn and held until its time comes
+        frames = max(1, round(self.frame_skip * self.model.opt.timestep * self.view_fps))
+        bounds = np.linspace(0, self.frame_skip, frames + 1).round().astype(int)
+        for i, j in zip(bounds[:-1], bounds[1:]):
+            self._simulate(ctrls[i:j])
+            n = j - i
+            self.render()
+            now = time.time()
+            if self._frame_due is None or now - self._frame_due > 0.2:  # first frame, or far behind: restart the clock
+                self._frame_due = now
+            self._frame_due += n * self.model.opt.timestep / self.playback_speed
+            time.sleep(max(0.0, self._frame_due - now))
+
+    def _simulate(self, ctrls):
+        """One physics step per row of `ctrls`, as MujocoEnv.do_simulation does for a fixed ctrl."""
+        for c in ctrls:
+            self.data.ctrl[:] = c
+            mujoco.mj_step(self.model, self.data)
+        mujoco.mj_rnePostConstraint(self.model, self.data)  # contact forces etc. (do_simulation does this too)
+
+    def reset(self, **kwargs):
+        self._ctrl_from = None
+        return super().reset(**kwargs)
 
     def _tip_pos(self):
         return self.data.site_xpos[self._tip].copy()
