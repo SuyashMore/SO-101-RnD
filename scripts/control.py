@@ -6,7 +6,7 @@ import mujoco.viewer
 import numpy as np
 
 from so101.ik import IK_JOINTS, PositionIK
-from so101.reach import MODEL_PATH
+from so101.env import MODEL_PATH, load_model
 
 FPS = 60
 EASE_IN = 2.0  # s to glide from the start pose onto the path, so the arm doesn't jump to it
@@ -112,7 +112,7 @@ def run_ik(model, data, path=None):
 
 if __name__ == "__main__":
     args = parse_args()
-    model = mujoco.MjModel.from_xml_path(args.model)
+    model = load_model(args.model)
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
     if args.sliders:

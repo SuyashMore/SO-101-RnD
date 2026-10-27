@@ -1,7 +1,11 @@
-<!-- SO-101 follower arm on a floor, plus a mocap target for the reach task.
+<!-- SO-101 follower arm on a floor, plus a mocap target for the reach task and a cube to pick up.
      so101_new_calib.xml + assets/ are TheRobotStudio/SO-ARM100 Simulation/SO101 @ 5f6d2b8 (unmodified). -->
 <mujoco model="so101_reach">
     <include file="so101_new_calib.xml" />
+
+    <!-- elliptic friction cones and a high impratio, as MuJoCo recommends for grasping: with the defaults a
+         held object slowly slips out of the jaws -->
+    <option cone="elliptic" impratio="10" />
 
     <visual>
         <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0" />
@@ -22,6 +26,13 @@
         <!-- visual only: never collides with the arm -->
         <body name="target" mocap="true" pos="0.2 0 0.15">
             <geom type="sphere" size="0.012" rgba="0.9 0.2 0.2 0.7" contype="0" conaffinity="0" />
+        </body>
+        <!-- 3 cm, 30 g cube on the floor in front of the arm, free to be pushed or picked up. Stiff contacts
+             (solref time constant 2 timesteps): the default lets the gripper sink ~1 cm into it. Grippy
+             (friction 1.5, torsional 0.01, vs 1 and 0.005 default) so it doesn't slip or turn in the jaws. -->
+        <body name="cube" pos="0.25 0 0.015">
+            <freejoint name="cube" />
+            <geom name="cube" type="box" size="0.015 0.015 0.015" mass="0.03" rgba="0.2 0.6 0.9 1" solref="0.004 1" friction="1.5 0.01 0.0001" />
         </body>
     </worldbody>
 </mujoco>

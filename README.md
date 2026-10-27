@@ -6,12 +6,15 @@ interactive control and a gymnasium reach env.
 ```
 so101/
   model/        SO-101 follower MJCF + meshes (TheRobotStudio/SO-ARM100 @ 5f6d2b8, Apache-2.0, unmodified)
-                reach_scene.xml adds a floor and a red mocap target
+                reach_scene.xml adds a floor, a red mocap target and a blue 3 cm cube (free body)
+  env.py        load_model (adds gripper pads, see below) and SO101Env, the envs' shared base
   ik.py         TipSolver interface; damped least-squares IK for tip position (PositionIK) and pose (PoseIK)
-  reach.py      SO101ReachEnv (gymnasium MujocoEnv), registered as SO101Reach-v0
+  reach.py      SO101ReachEnv, registered as SO101Reach-v0
+  pick.py       SO101PickEnv: pick up the cube, registered as SO101Pick-v0
   wrappers.py   TipActionWrapper: gripper tip pose (+ gripper opening) as the action, via a TipSolver
 scripts/
   control.py    drive the arm in the MuJoCo viewer
+  scripted_pick.py  hand-written pick through the RL action space: checks SO101Pick-v0 is solvable
 ```
 
 ## Setup
@@ -80,3 +83,36 @@ The solver is pluggable: `solver` is a factory called with the env's model (`Pos
 The IK keeps a reachability map (which targets are reachable, with a joint configuration to start solving
 from for each). It's built on first use (~1 s) and cached in `.cache/reach_maps/`, keyed by the arm's
 geometry, so a changed model just builds a new one. Delete the folder to force a rebuild.
+
+## Pick env
+
+```python
+import so101.pick  # registers SO101Pick-v0
+env = TipActionWrapper(gym.make("SO101Pick-v0"), solver=PoseIK, mode="delta", max_move=0.01)
+```
+
+The cube starts flat at any yaw, 0.18-0.30 m from the base and up to 45 deg to either side (where the
+gripper can point straight down at it); the goal (red ball) is 10 cm above it.
+Action: SO101Reach-v0's with `control_gripper`, so the tip-pose wrapper above works on it; with these
+settings x, y, z, pitch, roll deltas and the gripper's open fraction.
+Obs (38; `so101.pick.OBS` has the slices by name): arm + gripper angles and velocities, grasp point (between
+the jaws), cube position / quaternion / velocity, grasp->cube, cube-vs-jaw yaw as sin/cos of 4x the
+difference (the cube repeats every 90 deg), jaw contact flags, goal, cube->goal.
+Reward: a sparse placeholder (1 per step with the cube within 2 cm of the goal). `info` has `success`,
+`cube_to_goal`, `grasped`, `self_collision`, `ground_collision`.
+
+```
+.venv/bin/python -m scripts.scripted_pick
+.venv/bin/python -m scripts.scripted_pick --episodes 5 --render --speed 0.5
+```
+
+runs a hand-written pick (align above the cube, descend, close, lift; retry on a drop) using only the obs
+and action above, and exits 1 below 90% success. It's at 100% over 100 episodes, ~4 s (80 steps) per pick.
+Its moves are speed- and acceleration-limited and the gripper ramps open and shut, which is also what
+keeps it from knocking the cube. `--render` plays back in real time, `--speed` scales that.
+
+**Gripper pads.** MuJoCo collides a mesh as its convex hull, and the jaws' hulls bulge into the gap between
+the fingers, so a held cube gets squeezed out. `so101.env.load_model` adds flat box pads on the jaws' real
+inner faces and makes free bodies (the cube) collide with those instead of the two jaw meshes. Load scenes
+with it, not `MjModel.from_xml_path`. The scene also uses elliptic friction cones (`impratio=10`) and a stiff,
+grippy cube, all needed for a hold that doesn't slip.

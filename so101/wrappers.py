@@ -2,8 +2,8 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+from so101.env import ARM_JOINTS
 from so101.ik import PositionIK
-from so101.reach import ARM_JOINTS
 
 # reachable tip positions span about x -0.34..0.48, y +-0.43, z 0.03..0.53 m; the box's corners are out of reach
 WORKSPACE_LOW = (-0.35, -0.45, 0.0)
