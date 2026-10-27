@@ -9,7 +9,6 @@ from so101.ik import IK_JOINTS, PositionIK
 from so101.reach import MODEL_PATH
 
 FPS = 60
-STUCK_DIST = 0.01  # m; beyond this the warm-started solve is retried from random poses
 EASE_IN = 2.0  # s to glide from the start pose onto the path, so the arm doesn't jump to it
 TRAIL_RGBA = np.array([0.1, 0.9, 0.3, 1.0], dtype=np.float32)
 
@@ -76,12 +75,10 @@ def run_ik(model, data, path=None):
     the ball follows it and the tip leaves a green trail. wrist_roll and gripper stay on their sliders."""
     ik = PositionIK(model)
     act_ids = [model.actuator(j).id for j in IK_JOINTS]
-    q = data.qpos[ik.qpos_ids].copy()
-    start = ik.site_pos(q)
+    start = ik.reset(data.qpos[ik.qpos_ids])
     data.mocap_pos[0] = start  # start the target at the tip, so nothing moves until it's dragged
     max_steps = round(0.1 / model.opt.timestep)  # after a stall (e.g. window dragged), don't fast-forward
     rng = np.random.default_rng()
-    retried_at = None  # target the restarts last ran for; an unreachable target shouldn't retry every frame
     with mujoco.viewer.launch_passive(model, data) as viewer:
         trail = Trail(viewer.user_scn)
         last_frame = time.time()
@@ -97,10 +94,9 @@ def run_ik(model, data, path=None):
                     t = max(data.time - EASE_IN, 0.0)
                     data.mocap_pos[0] = (1 - blend) * start + blend * path(t)
                 target = data.mocap_pos[0].copy()
-            q, dist = ik.solve(target, q)
-            if dist > STUCK_DIST and (retried_at is None or np.linalg.norm(target - retried_at) > STUCK_DIST):
-                q, dist = ik.solve(target, q, iters=100, restarts=8, rng=rng)
-                retried_at = target
+                q_now = data.qpos[ik.qpos_ids].copy()
+            q, tip_ik = ik.follow(target, q_now, rng)
+            dist = np.linalg.norm(target - tip_ik)
             with viewer.lock():
                 data.ctrl[act_ids] = q
                 mujoco.mj_step(model, data, nstep=nstep)

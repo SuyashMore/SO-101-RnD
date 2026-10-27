@@ -14,10 +14,14 @@ class SO101ReachEnv(MujocoEnv):
     """Move the SO-101 gripper tip (site "gripperframe") to a random target.
 
     Action: 5 values in [-1, 1], mapped linearly onto the ctrlrange of the arm's position actuators
-    (absolute joint targets, like the real STS3215 servos). The gripper is held at its zero.
-    Obs: arm joint angles and velocities, tip position, target position and tip->target vector.
-    Reward: -distance (m), + `success_bonus` per step within `success_dist`, - `action_rate_weight`
-    * |change in action|^2 so the policy doesn't jitter between targets.
+    (absolute joint targets, like the real STS3215 servos). The gripper is held at the middle of its
+    range, or with `control_gripper` it's a 6th value in [-1, 1] (-1 closed, 1 open).
+    Obs: arm joint angles and velocities, tip position, target position and tip->target vector, then
+    with `control_gripper` the gripper angle.
+    Reward: -distance (m), + `success_bonus` per step within `success_dist`. Wrap in
+    so101.wrappers.ActionRatePenalty to also penalise jitter, in whatever action space the policy uses.
+    Info: distance, success, and self_collision / ground_collision (bool): whether the arm touches
+    itself / the floor at the end of the step.
 
     Targets are sampled by forward kinematics of a random joint configuration, so every target is
     reachable; configurations in collision or with the tip below `min_target_height` are resampled.
@@ -30,15 +34,16 @@ class SO101ReachEnv(MujocoEnv):
         frame_skip=25,  # 0.002s timestep -> 20 Hz control
         success_dist=0.02,
         success_bonus=1.0,
-        action_rate_weight=0.01,
         min_target_height=0.03,
+        control_gripper=False,
         **kwargs,
     ):
         self.success_dist = success_dist
         self.success_bonus = success_bonus
-        self.action_rate_weight = action_rate_weight
         self.min_target_height = min_target_height
-        obs_space = spaces.Box(-np.inf, np.inf, shape=(19,), dtype=np.float64)
+        self.control_gripper = control_gripper
+        self._n_act = len(ARM_JOINTS) + control_gripper
+        obs_space = spaces.Box(-np.inf, np.inf, shape=(19 + control_gripper,), dtype=np.float64)
         super().__init__(
             str(MODEL_PATH),
             frame_skip,
@@ -48,20 +53,33 @@ class SO101ReachEnv(MujocoEnv):
         )
         self._qpos_ids = [self.model.joint(j).qposadr[0] for j in ARM_JOINTS]
         self._qvel_ids = [self.model.joint(j).dofadr[0] for j in ARM_JOINTS]
+        self._gripper_qpos = self.model.joint("gripper").qposadr[0]
         self._tip = self.model.site("gripperframe").id
         self._fk_data = mujoco.MjData(self.model)  # scratch copy for sampling targets
         self._target = np.zeros(3)
-        self._last_action = np.zeros(len(ARM_JOINTS))
+        self._arm_bodies = np.flatnonzero(self.model.body_rootid == self.model.body("base").id)
+        self._floor = self.model.geom("floor").id
 
     def _set_action_space(self):
-        # MujocoEnv would expose raw ctrlrange for all 6 actuators; we expose the 5 arm joints in [-1, 1]
+        # MujocoEnv would expose raw ctrlrange for all 6 actuators; we expose the 5 arm joints (+ gripper) in [-1, 1]
         low, high = self.model.actuator_ctrlrange.T
         self._ctrl_mid, self._ctrl_half = (high + low) / 2, (high - low) / 2
-        self.action_space = spaces.Box(-1.0, 1.0, shape=(len(ARM_JOINTS),), dtype=np.float32)
+        self.action_space = spaces.Box(-1.0, 1.0, shape=(self._n_act,), dtype=np.float32)
         return self.action_space
 
     def _tip_pos(self):
         return self.data.site_xpos[self._tip].copy()
+
+    def _collisions(self):
+        """(self_collision, ground_collision) from the current contacts."""
+        self_hit = ground_hit = False
+        for c in self.data.contact[: self.data.ncon]:
+            on_arm = np.isin(self.model.geom_bodyid[[c.geom1, c.geom2]], self._arm_bodies)
+            if on_arm.all():
+                self_hit = True
+            elif on_arm.any() and self._floor in (c.geom1, c.geom2):
+                ground_hit = True
+        return self_hit, ground_hit
 
     def _get_obs(self):
         tip = self._tip_pos()
@@ -71,6 +89,7 @@ class SO101ReachEnv(MujocoEnv):
             tip,
             self._target,
             self._target - tip,
+            self.data.qpos[[self._gripper_qpos]] if self.control_gripper else [],
         ])
 
     def _sample_target(self):
@@ -89,21 +108,20 @@ class SO101ReachEnv(MujocoEnv):
         self._target = self._sample_target()
         self.data.mocap_pos[0] = self._target
         self.set_state(qpos, self.init_qvel)
-        self._last_action = np.zeros(len(ARM_JOINTS))
         return self._get_obs()
 
     def step(self, action):
         action = np.clip(action, -1.0, 1.0)
-        ctrl = self._ctrl_mid.copy()  # gripper stays at the middle of its range
-        ctrl[: len(ARM_JOINTS)] += action * self._ctrl_half[: len(ARM_JOINTS)]
+        ctrl = self._ctrl_mid.copy()  # without control_gripper, the gripper stays at the middle of its range
+        ctrl[: self._n_act] += action * self._ctrl_half[: self._n_act]
         self.do_simulation(ctrl, self.frame_skip)
 
         dist = np.linalg.norm(self._target - self._tip_pos())
         success = dist < self.success_dist
-        action_rate = np.sum(np.square(action - self._last_action))
-        self._last_action = action
-        reward = -dist + self.success_bonus * success - self.action_rate_weight * action_rate
-        info = dict(distance=dist, success=float(success), action_rate=action_rate)
+        reward = -dist + self.success_bonus * success
+        self_collision, ground_collision = self._collisions()
+        info = dict(distance=dist, success=float(success),
+                    self_collision=self_collision, ground_collision=ground_collision)
         if self.render_mode == "human":
             self.render()
         return self._get_obs(), reward, False, False, info
