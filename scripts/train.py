@@ -88,7 +88,7 @@ def main():
     start = time.time()
     try:
         model.learn(args.steps - model.num_timesteps, callback=callbacks, tb_log_name="tb",
-                    reset_num_timesteps=not args.resume)
+                    reset_num_timesteps=not args.resume, progress_bar=True)
     except KeyboardInterrupt:
         print("interrupted: saving as final_*")
     for model_path, normalize_path in (saved_paths(run_dir, "final"), saved_paths(run_dir, model.num_timesteps)):
