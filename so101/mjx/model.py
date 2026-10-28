@@ -12,6 +12,14 @@ colliding with each other, don't even compile in reasonable time. So here:
   physics, on box fits of the meshes (`check_model`): over 3000 random poses they agree with the
   mesh model 99% of the time (capsules 90%: they overlap where links meet). Arm on the floor comes from
   the physics contacts and agrees 97.5% (the capsules miss some shallow mesh corners).
+
+Two physics presets (PHYSICS), the `physics` argument of load_model and so101.mjx.env.Env:
+- "match": the CPU sim's: 2 ms steps (25 per 20 Hz control step), Euler, elliptic friction cones, the
+  cube's and pads' 4 ms contact time constant. For checking the port against the CPU sim.
+- "fast": for training, as GPU RL setups do (e.g. MuJoCo Playground): 5 ms steps (10 per control step),
+  implicitfast (the stiff servos, ~190 rad/s, stay accurate), pyramidal cones, and contacts no stiffer
+  than 2 steps can resolve (10 ms). About half the physics per control step, each step cheaper. The
+  scripted pick still works in it; the CPU sim stays as it is, and a policy trained here is checked there.
 """
 
 import mujoco
@@ -44,9 +52,16 @@ def _with_proxies(path, kind):
     return spec, ids, original
 
 
-def load_model(path=MODEL_PATH, iterations=10, ls_iterations=10):
-    """MjModel for MJX (see the module docstring). Same bodies, joints, actuators, sites and geom ids as
-    so101.env.load_model's; only collision geometry differs. `iterations` and `ls_iterations` cap the
+PHYSICS = dict(
+    match=dict(),
+    fast=dict(timestep=0.005, integrator=mujoco.mjtIntegrator.mjINT_IMPLICITFAST, cone=mujoco.mjtCone.mjCONE_PYRAMIDAL),
+)
+
+
+def load_model(path=MODEL_PATH, physics="match", iterations=10, ls_iterations=10):
+    """MjModel for MJX (see the module docstring), with the `physics` preset (PHYSICS). Same bodies, joints,
+    actuators, sites and geom ids as so101.env.load_model's; collision geometry differs, and with "fast"
+    the timestep, integrator, cones and contact stiffness. `iterations` and `ls_iterations` cap the
     constraint solver per physics step (MuJoCo's defaults, 100 and 50, are far more than it needs here and
     MJX pays for the worst env in a batch)."""
     spec, ids, original = _with_proxies(path, mujoco.mjtGeom.mjGEOM_CAPSULE)
@@ -65,6 +80,14 @@ def load_model(path=MODEL_PATH, iterations=10, ls_iterations=10):
         bits = (ARM_FLOOR if body(g) in FLOOR_BODIES else 0) | (ARM_OBJECT if body(g) in OBJECT_BODIES and not jaw else 0)
         model.geom_contype[g] = bits
     model.opt.iterations, model.opt.ls_iterations = iterations, ls_iterations
+    preset = PHYSICS[physics]
+    if "timestep" in preset:
+        model.opt.timestep = preset["timestep"]
+        # contact time constants under 2 steps can't be resolved (MuJoCo clamps them anyway): say so
+        model.geom_solref[:, 0] = np.maximum(model.geom_solref[:, 0], 2 * model.opt.timestep)
+    for k in ("integrator", "cone"):
+        if k in preset:
+            setattr(model.opt, k, preset[k])
     return model
 
 

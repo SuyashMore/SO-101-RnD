@@ -4,7 +4,8 @@ goal, reward, the IK or the scene.
   ik       the JAX IK's answers vs so101.ik's, step by step on random target paths
   step     the MJX env vs the CPU env from the same state with the same actions: every obs part
   rewards  every goal x reward twin (so101/mjx/goals.py) vs the original, on recorded scripted picks
-  pick     the scripted pick in the MJX env (capsule collisions, float32): it should still succeed
+  pick     the scripted pick in the MJX env (capsule collisions, float32), with the training physics
+           (--physics, default "fast"): it should still succeed
 
     .venv/bin/python -m scripts.check_mjx
     .venv/bin/python -m scripts.check_mjx --only rewards --episodes 3
@@ -23,6 +24,7 @@ from so101.ik import PoseIK, PositionIK
 from so101.mjx import goals as G
 from so101.mjx.env import Env
 from so101.mjx.ik import TipIK
+from so101.mjx.model import PHYSICS
 from so101.pick import OBS
 from so101.rl import TASKS, make_env
 from scripts.scripted_pick import ScriptedPick
@@ -118,7 +120,7 @@ def check_rewards(args):
 
 
 def check_pick(args):
-    env = Env("carry.cost")
+    env = Env("carry.cost", physics=args.physics)
     reset, step = jax.jit(env.reset), jax.jit(env.step)
     policy, wins, steps = ScriptedPick(max_move=TASKS["carry.cost"].max_move), 0, []
     for ep in range(args.episodes):
@@ -130,7 +132,7 @@ def check_pick(args):
                 break
         wins += bool(info["success"])
         steps.append(int(state.t))
-    print(f"pick: scripted pick in MJX {wins}/{args.episodes}, {np.mean(steps):.0f} steps on average "
+    print(f"pick: scripted pick in MJX ({args.physics} physics) {wins}/{args.episodes}, {np.mean(steps):.0f} steps on average "
           f"(CPU: 100%, ~110)")
     return wins >= 0.9 * args.episodes
 
@@ -143,6 +145,8 @@ def main():
     p.add_argument("--only", choices=CHECKS, action="append", help="run just these checks")
     p.add_argument("--episodes", type=int, default=10, help="episodes for the rewards and pick checks")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--physics", choices=PHYSICS, default="fast",
+                   help="physics preset for the pick check (the others compare with the CPU sim, so use \"match\")")
     args = p.parse_args()
     failed = [name for name in args.only or CHECKS if not CHECKS[name](args)]
     print("all checks passed" if not failed else f"FAILED: {', '.join(failed)}")

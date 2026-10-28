@@ -42,6 +42,8 @@ class EnvState(NamedTuple):
 class Env:
     """`task` (a so101.rl.TASKS key) as pure functions; see the module docstring.
 
+    `physics` is a so101.mjx.model.PHYSICS preset: "match" (the CPU sim's) or "fast" (for training).
+
     reset(rng, start_prob=0) -> (state, obs). With start states (`start_states`: (qpos, qvel, target)
     arrays, one row each, e.g. from `start_states_from`), a reset starts from a random one with
     probability `start_prob`, as SO101PickEnv does.
@@ -50,7 +52,7 @@ class Env:
     grasped, lifted, cube_to_goal and reward_terms.
     """
 
-    def __init__(self, task, start_states=None, model_kwargs=None):
+    def __init__(self, task, start_states=None, physics="match"):
         t = TASKS[task]
         self.task = task
         cpu = gym.make(t.env_id, **t.env_kwargs)
@@ -60,7 +62,8 @@ class Env:
         self.pick = hasattr(env, "goal")
         m = env.model
 
-        self.mj_model = load_model(**(model_kwargs or {}))
+        self.physics = physics
+        self.mj_model = load_model(physics=physics)
         self.mx = mjx.put_model(self.mj_model)
         self._check = mjx.put_model(check_model())
         self._data0 = mjx.make_data(self.mx)
@@ -82,8 +85,9 @@ class Env:
         self.ctrl_mid, self.ctrl_half = jp.array(env._ctrl_mid), jp.array(env._ctrl_half)
         self.n_act = env._n_act
         self.ctrl_qpos = jp.array(env._ctrl_qpos)
-        self.frame_skip = env.frame_skip
-        self.ramp = jp.linspace(0, 1, env.frame_skip + 1)[1:, None] if env.ramp_ctrl else jp.ones((env.frame_skip, 1))
+        # physics steps per control step: the CPU env's control rate at this model's timestep
+        self.frame_skip = round(env.frame_skip * m.opt.timestep / self.mj_model.opt.timestep)
+        self.ramp = jp.linspace(0, 1, self.frame_skip + 1)[1:, None] if env.ramp_ctrl else jp.ones((self.frame_skip, 1))
 
         self.init_qpos = jp.array(env.init_qpos)
         self.qpos_ids, self.qvel_ids = jp.array(env._qpos_ids), jp.array(env._qvel_ids)
