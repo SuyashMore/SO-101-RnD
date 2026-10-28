@@ -33,6 +33,21 @@ def load_model(path=MODEL_PATH):
     jaws' real inner faces instead of with the two jaw meshes, and with everything else as before.
     Nothing else changes: the arm and the floor collide with each other as they did.
     """
+    model = load_spec(path).compile()
+    free_bodies = model.jnt_bodyid[model.jnt_type == mujoco.mjtJoint.mjJNT_FREE]
+    jaw_meshes = [g for g in range(model.ngeom) if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH
+                  and model.mesh(model.geom_dataid[g]).name.startswith(("wrist_roll_follower", "moving_jaw"))]
+    for g in np.flatnonzero((model.geom_contype > 0) | (model.geom_conaffinity > 0)):
+        if np.isin(model.geom_bodyid[g], free_bodies):
+            model.geom_contype[g] = model.geom_conaffinity[g] = OBJECT_BIT  # objects: not the jaw meshes
+        elif g not in jaw_meshes:
+            model.geom_conaffinity[g] |= OBJECT_BIT  # everything else still collides with objects
+    return model
+
+
+def load_spec(path=MODEL_PATH):
+    """MjSpec of the scene at `path` with the jaw pads added (see load_model), not yet compiled: for
+    variants of the model, e.g. so101.mjx's."""
     spec = mujoco.MjSpec.from_file(str(path))
     site, jaw = spec.site("gripperframe"), spec.body("moving_jaw_so101_v1")
     site_pos, site_rot = np.array(site.pos), _quat(site.quat)  # site in the gripper body
@@ -49,17 +64,7 @@ def load_model(path=MODEL_PATH):
         body.add_geom(name=name, type=mujoco.mjtGeom.mjGEOM_BOX, pos=pos, quat=quat, size=half, group=3,
                       contype=OBJECT_BIT, conaffinity=OBJECT_BIT, rgba=[0.9, 0.5, 0.1, 1], solref=[0.004, 1],
                       condim=4)  # 4: torsional friction too, or a cube held at two points spins about them
-    model = spec.compile()
-
-    free_bodies = model.jnt_bodyid[model.jnt_type == mujoco.mjtJoint.mjJNT_FREE]
-    jaw_meshes = [g for g in range(model.ngeom) if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH
-                  and model.mesh(model.geom_dataid[g]).name.startswith(("wrist_roll_follower", "moving_jaw"))]
-    for g in np.flatnonzero((model.geom_contype > 0) | (model.geom_conaffinity > 0)):
-        if np.isin(model.geom_bodyid[g], free_bodies):
-            model.geom_contype[g] = model.geom_conaffinity[g] = OBJECT_BIT  # objects: not the jaw meshes
-        elif g not in jaw_meshes:
-            model.geom_conaffinity[g] |= OBJECT_BIT  # everything else still collides with objects
-    return model
+    return spec
 
 
 class SO101Env(MujocoEnv):

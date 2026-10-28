@@ -14,12 +14,20 @@ so101/
   goals/        the goals (tasks) for it, each with rewards to compare: see so101/goals/README.md
   wrappers.py   TipActionWrapper: gripper tip pose (+ gripper opening) as the action, via a TipSolver
   rl.py         RL tasks (env + action space), env factories, evaluate(), the eval callback
+  mjx/          the same tasks in MJX (JAX), for training on a GPU: see "MJX" below
+    model.py    the scene with collision geometry MJX can simulate fast
+    ik.py       the tip IK in JAX
+    goals.py    the goals and rewards as JAX functions, twins of so101/goals
+    env.py      the tasks as pure reset / step functions (jit, vmap)
+    ppo.py      PPO in JAX, over all of JAX's devices; MJXPolicy runs a trained policy in the CPU envs
 scripts/
   control.py    drive the arm in the MuJoCo viewer
   scripted_pick.py  hand-written pick through the RL action space: checks SO101Pick-v0 is solvable
   scripted_toss.py  the same pick, then throws the cube straight up
   train.py      train a PPO policy (Stable-Baselines3), with evals and checkpoints, into runs/
-  evaluate.py   score a trained policy, or the scripted pick, on fixed seeds; --render to watch it
+  train_mjx.py  the same in MJX: thousands of envs at once, on a GPU if there is one
+  evaluate.py   score a trained policy (either kind), or the scripted pick, on fixed seeds; --render to watch it
+  check_mjx.py  check the MJX port against the CPU sim
 ```
 
 ## Setup
@@ -27,6 +35,9 @@ scripts/
 ```
 uv venv --python 3.11 && uv pip install --python .venv/bin/python -r requirements.txt
 ```
+
+The same on macOS and Linux: on Linux it installs JAX's CUDA build, which uses an NVIDIA GPU when there
+is one (driver only; CUDA itself comes with the wheels) and the CPU otherwise.
 
 ## Control the arm
 

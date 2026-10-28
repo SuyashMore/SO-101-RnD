@@ -6,3 +6,9 @@ stable-baselines3>=2.4
 tensorboard
 tqdm
 rich
+# MJX (so101/mjx, scripts/train_mjx.py). On Linux JAX gets its CUDA build, which uses an NVIDIA GPU if there
+# is one and runs on the CPU if not; elsewhere (macOS) it's the CPU build.
+mujoco-mjx
+jax[cuda12]; sys_platform == "linux"
+jax; sys_platform != "linux"
+optax

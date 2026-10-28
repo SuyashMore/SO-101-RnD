@@ -8,6 +8,7 @@ so numbers compare across runs. Exits 1 if the success rate is below --min-succe
     .venv/bin/python -m scripts.evaluate --run runs/carry.cost-20261028-120000 --model 2000000
     .venv/bin/python -m scripts.evaluate --scripted
     .venv/bin/python -m scripts.evaluate --scripted --task carry.dense
+    .venv/bin/python -m scripts.evaluate --run runs/carry.staged-mjx-20261028-120000 --render   # an MJX-trained policy
 """
 
 import argparse
@@ -21,7 +22,7 @@ from so101.rl import EVAL_SEED, TASKS, SB3Policy, evaluate, format_stats, make_e
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     source = p.add_mutually_exclusive_group(required=True)
-    source.add_argument("--run", help="a run folder made by scripts.train")
+    source.add_argument("--run", help="a run folder made by scripts.train or scripts.train_mjx")
     source.add_argument("--scripted", action="store_true", help="the scripted pick, in a carry task's action space")
     p.add_argument("--task", choices=[t for t in TASKS if t != "reach"], default="carry.cost",
                    help="with --scripted: which cube task to score it on")
@@ -38,11 +39,19 @@ def main():
         from scripts.scripted_pick import ScriptedPick
 
         task, policy = args.task, ScriptedPick(max_move=TASKS[args.task].max_move)
+        env = make_env(task, args.render, args.speed)
     else:
-        task = json.loads((Path(args.run) / "config.json").read_text())["task"]
-        policy = SB3Policy.load(args.run, args.model)
+        config = json.loads((Path(args.run) / "config.json").read_text())
+        task = config["task"]
+        env = make_env(task, args.render, args.speed)
+        if config.get("backend") == "mjx":  # trained by scripts.train_mjx: played here in the CPU sim
+            from so101.mjx.ppo import MJXPolicy, load
 
-    env = make_env(task, args.render, args.speed)
+            name = f"checkpoints/{args.model}" if args.model.isdigit() else args.model
+            policy = MJXPolicy(load(Path(args.run) / f"{name}.pkl"), env.action_space.low, env.action_space.high)
+        else:
+            policy = SB3Policy.load(args.run, args.model)
+
     episodes = evaluate(env, policy, args.episodes, args.seed)
     env.close()
     for e in episodes:
