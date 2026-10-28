@@ -102,7 +102,7 @@ class PositionIK:
     reach_cell = (0.02, 0.02, 0.02)  # ReachMap cell; its length is how many pose values the map covers
 
     def __init__(self, model, site="gripperframe", joints=IK_JOINTS, damping=0.05, max_step=0.2,
-                 reach_samples=200_000, restarts=8):
+                 reach_samples=200_000, restarts=0):
         self.model = model
         self.data = mujoco.MjData(model)
         self.site = model.site(site).id
@@ -114,6 +114,9 @@ class PositionIK:
         self.damping = damping
         self.max_step = max_step  # rad per joint per iteration, keeps big jumps from overshooting
         self._jac = np.zeros((3, model.nv))
+        self._err_buf = np.empty(3)
+        self._J_buf = np.empty((3, len(ids)))
+        self._eye = damping**2 * np.eye(3)
         self.q = np.zeros(len(ids))  # last answer of `follow`
         self._retried_at = None  # target the retries last ran for
         self.restarts = restarts  # random starts tried when the ReachMap's start fails too
@@ -158,16 +161,16 @@ class PositionIK:
         doesn't cost a search every step. A retry can switch arm pose, so the answer may jump.
         """
         target = np.asarray(target, dtype=float)
-        q, err = self.solve(target, self.q)
+        q, err = self.solve(target, self.q, iters=10)
         if err > STUCK_DIST and (self._retried_at is None or np.linalg.norm(target - self._retried_at) > STUCK_DIST):
             self._retried_at = target
             seed = self.reach.seed(target[: len(self.reach_cell)]) if self.reach else self.q
             if seed is not None:
-                q2, err2 = self.solve(target, seed, iters=50)
+                q2, err2 = self.solve(target, seed, iters=20)
                 if err2 < err:
                     q, err = q2, err2
                 if err > STUCK_DIST and self.restarts:
-                    q, err = self.solve(target, q, iters=50, restarts=self.restarts, rng=rng)
+                    q, err = self.solve(target, q, iters=20, restarts=self.restarts, rng=rng)
         self.q = q
         return q, self.pose(q)
 
@@ -199,20 +202,24 @@ class PositionIK:
 
     def _task(self, target, q):
         """Error (target - actual) at joint angles `q`, and its Jacobian over the solved joints."""
-        err = target - self.site_pos(q)
+        self._err_buf[:] = target - self.site_pos(q)
         mujoco.mj_comPos(self.model, self.data)  # mj_jacSite needs the com-based quantities
         mujoco.mj_jacSite(self.model, self.data, self._jac, None, self.site)
-        return err, self._jac[:, self.dof_ids]
+        self._J_buf[:, :] = self._jac[:, self.dof_ids]
+        return self._err_buf, self._J_buf
 
     def _descend(self, target, q_init, iters, tol):
         q = np.array(q_init, dtype=float)
+        eye = self._eye
         for _ in range(iters):
             err, J = self._task(target, q)
-            if np.linalg.norm(err) < tol:
-                break
-            dq = J.T @ np.linalg.solve(J @ J.T + self.damping**2 * np.eye(len(err)), err)
+            err_norm = float(np.linalg.norm(err))
+            if err_norm < tol:
+                return q, err_norm
+            dq = J.T @ np.linalg.solve(J @ J.T + eye, err)
             q = np.clip(q + np.clip(dq, -self.max_step, self.max_step), self.low, self.high)
-        return q, np.linalg.norm(self._task(target, q)[0])
+        err, _ = self._task(target, q)
+        return q, float(np.linalg.norm(err))
 
 
 class PoseIK(PositionIK):
@@ -240,6 +247,9 @@ class PoseIK(PositionIK):
         self._jacr = np.zeros((3, model.nv))
         super().__init__(model, site, IK_JOINTS, **kwargs)  # last: it builds the ReachMap, which uses pose()
         self.joints = IK_JOINTS + ["wrist_roll"]
+        self._err_buf = np.empty(4)
+        self._J_buf = np.empty((4, len(self.dof_ids)))
+        self._eye = self.damping**2 * np.eye(4)
 
     def reset(self, q):
         self.data.qpos[self._roll_qpos] = np.clip(q[4], self.roll_low, self.roll_high)
@@ -269,5 +279,8 @@ class PoseIK(PositionIK):
         pitch_err = (target[3] - self._pitch() + np.pi) % (2 * np.pi) - np.pi
         # pitch turns at the gripper's angular velocity about the plane normal
         pitch_jac = self.data.xaxis[self._lift_axis] @ self._jacr[:, self.dof_ids]
-        err = np.r_[target[:3] - pos, self.pitch_weight * pitch_err]
-        return err, np.vstack([self._jac[:, self.dof_ids], self.pitch_weight * pitch_jac])
+        self._err_buf[:3] = target[:3] - pos
+        self._err_buf[3] = self.pitch_weight * pitch_err
+        self._J_buf[:3, :] = self._jac[:, self.dof_ids]
+        self._J_buf[3, :] = self.pitch_weight * pitch_jac
+        return self._err_buf, self._J_buf

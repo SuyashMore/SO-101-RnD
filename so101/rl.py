@@ -9,7 +9,7 @@ scored the same way.
 import functools
 import json
 import pickle
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import gymnasium as gym
@@ -31,6 +31,8 @@ class Task:
     solver: object = PositionIK
     max_move: float = 0.02  # m per step: 0.4 m/s at 20 Hz
     max_turn: float = 0.1  # rad per step (with PoseIK)
+    starts: int = 0  # scripted picks each training env runs at startup, for start states (see make_env)
+    start_prob: float = 0.0  # chance a training reset starts from one; scripts/train.py decays it to 0
 
 
 # "reach" (tip position only: a quick check that training works), then "<goal>.<reward>" for every goal
@@ -38,16 +40,44 @@ class Task:
 # is a new task here. For other settings, add a task by hand, e.g.
 #   "carry.cost-drag2": Task("SO101Pick-v0", dict(goal="carry", reward=functools.partial(Cost, drag_weight=0.5)),
 #                            solver=PoseIK)
+# Cube tasks move up to 1 cm a step, as the scripted pick does: at 2 cm the arm lags its targets and the
+# policy learns bang-bang actions.
 TASKS = {"reach": Task("SO101Reach-v0")}
-TASKS.update({f"{g}.{r}": Task("SO101Pick-v0", dict(goal=g, reward=r), solver=PoseIK)
+TASKS.update({f"{g}.{r}": Task("SO101Pick-v0", dict(goal=g, reward=r), solver=PoseIK, max_move=0.01)
               for g, goal in GOALS.items() for r in goal.rewards})
+for _t in ("carry.staged", "lift.simple"):
+    TASKS[_t] = replace(TASKS[_t], starts=50, start_prob=0.5)
 
 
-def make_env(task, render=False, speed=1.0):
-    """One env for `task` (a TASKS key), acting in its tip-pose action space."""
+def make_env(task, render=False, speed=1.0, train=False):
+    """One env for `task` (a TASKS key), acting in its tip-pose action space. With `train` and a task with
+    `starts`, it first runs that many scripted picks and keeps every step as a start state (see
+    SO101PickEnv), so training practises grasping and carrying before the policy gets there itself."""
     t = TASKS[task]
     env = gym.make(t.env_id, render_mode="human" if render else None, playback_speed=speed, **t.env_kwargs)
-    return TipActionWrapper(env, solver=t.solver, mode="delta", max_move=t.max_move, max_turn=t.max_turn)
+    env = TipActionWrapper(env, solver=t.solver, mode="delta", max_move=t.max_move, max_turn=t.max_turn)
+    if train and t.starts:
+        from scripts.scripted_pick import ScriptedPick
+
+        env.unwrapped.start_states = demo_states(env, ScriptedPick(max_move=t.max_move), t.starts)
+        env.unwrapped.start_prob = t.start_prob
+    return env
+
+
+def demo_states(env, policy, episodes):
+    """env.unwrapped.snapshot() after every step of `episodes` episodes of `policy`, from random seeds
+    (never the evaluation ones)."""
+    states = []
+    for seed in np.random.default_rng().integers(EVAL_SEED + 1_000_000, 2**31, episodes):
+        obs, _ = env.reset(seed=int(seed))
+        policy.reset()
+        done = False
+        while not done:
+            obs, _, terminated, truncated, _ = env.step(policy(obs))
+            done = terminated or truncated
+            if not done:
+                states.append(env.unwrapped.snapshot())
+    return states
 
 
 def make_vec_env(task, n_envs, seed=0):
@@ -55,7 +85,8 @@ def make_vec_env(task, n_envs, seed=0):
     from stable_baselines3.common.env_util import make_vec_env as sb3_make_vec_env
     from stable_baselines3.common.vec_env import SubprocVecEnv
 
-    return sb3_make_vec_env(functools.partial(make_env, task), n_envs=n_envs, seed=seed, vec_env_cls=SubprocVecEnv)
+    return sb3_make_vec_env(functools.partial(make_env, task, train=True), n_envs=n_envs, seed=seed,
+                            vec_env_cls=SubprocVecEnv)
 
 
 class SB3Policy:

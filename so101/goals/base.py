@@ -18,6 +18,9 @@ class CubeState:
     jaw_contacts: tuple  # (fixed jaw, moving jaw) touching the cube
     cube_on_floor: bool
     arm_on_floor: bool
+    pointing_down: float = 0.0  # how much fingertips point downward in world frame (-1..1)
+    self_collision: bool = False  # arm touching itself
+    jaw_gap: float = 0.0  # m between the jaw pads' inner faces (~0.5 cm shut, ~9 cm fully open)
 
     @property
     def grasped(self):

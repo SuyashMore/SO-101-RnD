@@ -23,8 +23,8 @@ def main():
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--run", help="a run folder made by scripts.train")
     source.add_argument("--scripted", action="store_true", help="the scripted pick, in a carry task's action space")
-    p.add_argument("--task", choices=[t for t in TASKS if t.startswith("carry.")], default="carry.cost",
-                   help="with --scripted: which carry reward to score it on")
+    p.add_argument("--task", choices=[t for t in TASKS if t != "reach"], default="carry.cost",
+                   help="with --scripted: which cube task to score it on")
     p.add_argument("--model", default="best",
                    help="with --run: best, final, or a checkpoint's step count (e.g. 2000000)")
     p.add_argument("--episodes", type=int, default=50)

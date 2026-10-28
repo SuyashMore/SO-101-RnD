@@ -10,12 +10,13 @@ class Cost(Reward):
     it to hover just short of done."""
     terminates = True
 
-    def __init__(self, drag_weight=0.25, arm_floor=0.05):
-        self.drag_weight, self.arm_floor = drag_weight, arm_floor
+    def __init__(self, drag_weight=0.25, arm_floor=0.03, pitch_weight=0.1):
+        self.drag_weight, self.arm_floor, self.pitch_weight = drag_weight, arm_floor, pitch_weight
 
     def __call__(self, s, goal):
         p = goal.progress
-        terms = {} if p.holding else dict(reach=p.reach / 4, grasp=p.grasped / 4, place=p.place / 4, time=-1.0)
+        pitch = self.pitch_weight * p.reach * max(0.0, s.pointing_down)
+        terms = {} if p.holding else dict(reach=p.reach / 4, pitch=pitch, grasp=p.grasped / 4, place=p.place / 4, time=-1.0)
         terms["drag"] = -drag_cost(s, self.drag_weight)
         terms["arm_floor"] = -self.arm_floor * s.arm_on_floor
         return sum(terms.values()), terms

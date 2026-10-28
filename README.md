@@ -146,14 +146,14 @@ grippy cube, all needed for a hold that doesn't slip.
 
 PPO from [Stable-Baselines3](https://stable-baselines3.readthedocs.io), on the tasks in `so101.rl.TASKS`,
 each an env plus the action space the policy acts in (tip-pose deltas, `TipActionWrapper` in delta mode,
-2 cm / 0.1 rad per step):
+0.1 rad and 2 cm per step, 1 cm for the cube tasks):
 - `reach`: SO101Reach-v0, tip position only. A quick check that training works: 100% in ~100k steps (~1 min).
 - `<goal>.<reward>`: SO101Pick-v0 with that goal and reward (tip pose and gripper), for every goal and
-  reward in `so101/goals`: `carry.sparse`, `carry.dense`, `carry.cost`. A new reward file is a new task.
+  reward in `so101/goals`: `carry.sparse`, `carry.dense`, `carry.cost`, `carry.staged`. A new reward file is a new task.
 
 ```
 .venv/bin/python -m scripts.train --task reach --steps 500000
-.venv/bin/python -m scripts.train --task carry.cost --steps 20000000
+.venv/bin/python -m scripts.train --task carry.staged --steps 20000000
 .venv/bin/python -m scripts.train --resume runs/carry.cost-20261028-120000 --steps 30000000   # carry on training
 .venv/bin/tensorboard --logdir runs
 .venv/bin/python -m scripts.evaluate --run runs/carry.cost-20261028-120000 --episodes 5 --render --speed 0.5
@@ -162,6 +162,10 @@ each an env plus the action space the policy acts in (tip-pose deltas, `TipActio
 
 - Training runs 8 envs in parallel processes (`--n-envs`), with the obs normalised (`VecNormalize`; its
   stats are saved next to each model and loaded with it).
+- PPO stops an update's epochs early past KL 0.02 (`target_kl`), and the action noise is kept at least
+  `--min-std` (0.2): without these, `carry.cost` updates ran at KL 1-2 and the noise shrank to ~0.05,
+  and the policy stopped exploring. `carry.staged` starts half its resets from steps of scripted picks,
+  decaying to none by `--start-decay` (0.75) of `--steps`.
 - A run's folder, `runs/<task>-<timestamp>/` (or `--name`), has its `config.json`, TensorBoard logs,
   `checkpoints/` (every `--checkpoint-every` steps, and at the end or on Ctrl+C), `best_*` (best periodic
   eval so far, score in `best.json`) and `final_*`. `--resume` continues from the newest checkpoint, up to
@@ -172,4 +176,4 @@ each an env plus the action space the policy acts in (tip-pose deltas, `TipActio
   steps to success, collision steps, and the return split into the reward's terms.
   `scripts.evaluate --model` picks `best`, `final` or a checkpoint by step count.
 - `--scripted` scores the scripted pick on a carry task: 100% success in ~110 steps (return 141 on
-  `carry.dense`, -61 on `carry.cost`), the bar for a learned policy.
+  `carry.dense`, -55 on `carry.cost`, 1.4 on `carry.staged`), the bar for a learned policy.

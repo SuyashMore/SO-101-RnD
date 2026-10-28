@@ -104,6 +104,7 @@ class SO101Env(MujocoEnv):
         self._tip = self.model.site("gripperframe").id
         self._arm_bodies = np.flatnonzero(self.model.body_rootid == self.model.body("base").id)
         self._floor = self.model.geom("floor").id
+        self._geom_is_arm = np.isin(self.model.geom_bodyid, self._arm_bodies)
         self._ctrl_qpos = self.model.jnt_qposadr[self.model.actuator_trnid[:, 0]]  # each actuator's joint
 
     def _initialize_simulation(self):
@@ -164,15 +165,21 @@ class SO101Env(MujocoEnv):
     def _collisions(self):
         """(self_collision, ground_collision) from the current contacts."""
         self_hit = ground_hit = False
+        geom_is_arm = self._geom_is_arm
+        floor = self._floor
         for c in self.data.contact[: self.data.ncon]:
-            on_arm = np.isin(self.model.geom_bodyid[[c.geom1, c.geom2]], self._arm_bodies)
-            if on_arm.all():
+            arm1 = geom_is_arm[c.geom1]
+            arm2 = geom_is_arm[c.geom2]
+            if arm1 and arm2:
                 self_hit = True
-            elif on_arm.any() and self._floor in (c.geom1, c.geom2):
+            elif (arm1 or arm2) and (c.geom1 == floor or c.geom2 == floor):
                 ground_hit = True
         return self_hit, ground_hit
 
     def _arm_contact(self, data):
         """Whether any contact in `data` involves the arm (the cube resting on the floor doesn't count)."""
-        geoms = np.array([[c.geom1, c.geom2] for c in data.contact[: data.ncon]], dtype=int).reshape(-1, 2)
-        return bool(np.isin(self.model.geom_bodyid[geoms], self._arm_bodies).any())
+        geom_is_arm = self._geom_is_arm
+        for c in data.contact[: data.ncon]:
+            if geom_is_arm[c.geom1] or geom_is_arm[c.geom2]:
+                return True
+        return False

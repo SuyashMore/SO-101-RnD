@@ -1,8 +1,11 @@
 import gymnasium as gym
+import mujoco
 import numpy as np
 
 from so101.env import ARM_JOINTS, SO101Env
 from so101.goals import CUBE_HALF, GOALS, CubeState
+
+_SNAPSHOT = mujoco.mjtState.mjSTATE_INTEGRATION  # what snapshot() saves: everything mj_step depends on
 
 # Grasp point in the gripperframe site's axes (x toward the fingertips, z the way the moving jaw closes;
 # the site is on the fixed jaw's inner face, 6 mm short of the tips): midway between the jaws when
@@ -49,7 +52,9 @@ class SO101PickEnv(SO101Env):
     Each reset puts the cube flat at any yaw, `cube_dist` m from the base (uniform over the area) and
     `cube_angle` rad to the side, and the arm near its home pose; the goal samples its target (the red
     ball). The default area is where the gripper can point straight down at the cube (within ~0.3 m)
-    without the wrist hitting the shoulder (beyond ~0.17 m).
+    without the wrist hitting the shoulder (beyond ~0.17 m). Or, with probability `start_prob`, a reset
+    starts from one of `start_states` instead (snapshot()s, e.g. part way through a scripted pick, with the
+    cube held), so a policy practises the later stages before it can reach them itself.
     """
 
     def __init__(self, frame_skip=25, cube_dist=(0.18, 0.30), cube_angle=(-np.pi / 4, np.pi / 4), goal="carry",
@@ -69,6 +74,8 @@ class SO101PickEnv(SO101Env):
         self._fixed_pad, self._moving_pad = m.geom("fixed_jaw_pad").id, m.geom("moving_jaw_pad").id
         self._arm_qpos = self._qpos_ids + [self._gripper_qpos]
         self._arm_qvel = self._qvel_ids + [self._gripper_qvel]
+        self.start_states = []  # snapshot()s that resets start from, with probability start_prob
+        self.start_prob = 0.0
 
     def _grasp_pos(self):
         return self.data.site_xpos[self._tip] + self.data.site_xmat[self._tip].reshape(3, 3) @ GRASP_POINT
@@ -76,17 +83,37 @@ class SO101PickEnv(SO101Env):
     def _contact_pairs(self):
         return {frozenset((c.geom1, c.geom2)) for c in self.data.contact[: self.data.ncon]}
 
+    def _cube_contacts(self):
+        """(fixed_hit, moving_hit, floor_hit) with the cube."""
+        fixed_hit = moving_hit = floor_hit = False
+        cg, fp, mp, fl = self._cube_geom, self._fixed_pad, self._moving_pad, self._floor
+        for c in self.data.contact[: self.data.ncon]:
+            g1, g2 = c.geom1, c.geom2
+            if g1 == cg:
+                if g2 == fp: fixed_hit = True
+                elif g2 == mp: moving_hit = True
+                elif g2 == fl: floor_hit = True
+            elif g2 == cg:
+                if g1 == fp: fixed_hit = True
+                elif g1 == mp: moving_hit = True
+                elif g1 == fl: floor_hit = True
+        return fixed_hit, moving_hit, floor_hit
+
     def _jaw_contacts(self, pairs=None):
         """(fixed jaw, moving jaw) touching the cube: the cube collides with the jaws' pads (see load_model)."""
-        pairs = self._contact_pairs() if pairs is None else pairs
-        return (frozenset((self._cube_geom, self._fixed_pad)) in pairs,
-                frozenset((self._cube_geom, self._moving_pad)) in pairs)
+        if pairs is not None:
+            return (frozenset((self._cube_geom, self._fixed_pad)) in pairs,
+                    frozenset((self._cube_geom, self._moving_pad)) in pairs)
+        fixed_hit, moving_hit, _ = self._cube_contacts()
+        return (fixed_hit, moving_hit)
 
-    def _get_obs(self):
-        grasp = self._grasp_pos()
-        cube = self.data.xpos[self._cube_body]
+    def _get_obs(self, state=None):
+        if state is None:
+            state = self._cube_state()
+        cube = state.cube
+        grasp = state.grasp
         jaw_axis = self.data.site_xmat[self._tip].reshape(3, 3)[:, 2]
-        yaw_err = 4 * (_yaw(self.data.xmat[self._cube_body].reshape(3, 3)) - np.arctan2(jaw_axis[1], jaw_axis[0]))
+        yaw_err = 4 * (_yaw(state.cube_mat) - np.arctan2(jaw_axis[1], jaw_axis[0]))
         return np.concatenate([
             self.data.qpos[self._arm_qpos],
             self.data.qvel[self._arm_qvel],
@@ -96,26 +123,50 @@ class SO101PickEnv(SO101Env):
             self.data.qvel[self._cube_qvel: self._cube_qvel + 3],
             cube - grasp,
             [np.sin(yaw_err), np.cos(yaw_err)],
-            np.array(self._jaw_contacts(), dtype=float),
+            np.array(state.jaw_contacts, dtype=float),
             self.goal.target,
             self.goal.target - cube,
-            self.goal.observe(self._cube_state()),
+            self.goal.observe(state),
         ])
 
-    def _cube_state(self):
-        pairs = self._contact_pairs()
+    def _jaw_gap(self):
+        """m between the pads' inner faces, along the jaw closing axis (from the pad centres, so approximate
+        once the moving jaw has swung open: ~0.5 cm shut, ~5.5 cm at the scripted pick's opening)."""
+        z = self.data.site_xmat[self._tip].reshape(3, 3)[:, 2]
+        centres = self.data.geom_xpos[self._moving_pad] - self.data.geom_xpos[self._fixed_pad]
+        return float(centres @ z - self.model.geom_size[self._fixed_pad, 2] - self.model.geom_size[self._moving_pad, 2])
+
+    def _cube_state(self, contacts=None, arm_on_floor=None, self_collision=None):
+        if contacts is None:
+            contacts = self._cube_contacts()
+        if arm_on_floor is None or self_collision is None:
+            self_collision, arm_on_floor = self._collisions()
+        fixed_hit, moving_hit, floor_hit = contacts
+        pointing_down = float(-self.data.site_xmat[self._tip][6])
         return CubeState(grasp=self._grasp_pos(), cube=self.data.xpos[self._cube_body].copy(),
                          cube_mat=self.data.xmat[self._cube_body].reshape(3, 3).copy(),
                          cube_velocity=self.data.qvel[self._cube_qvel: self._cube_qvel + 3].copy(),
-                         jaw_contacts=self._jaw_contacts(pairs),
-                         cube_on_floor=frozenset((self._cube_geom, self._floor)) in pairs,
-                         arm_on_floor=self._collisions()[1])
+                         jaw_contacts=(fixed_hit, moving_hit),
+                         cube_on_floor=floor_hit,
+                         arm_on_floor=arm_on_floor,
+                         pointing_down=pointing_down,
+                         self_collision=self_collision,
+                         jaw_gap=self._jaw_gap())
 
     def _sample_spot(self):
         """Random (x, y), uniform over the area `cube_dist` m from the base and `cube_angle` rad to the side."""
         r = np.sqrt(self.np_random.uniform(*np.square(self.cube_dist)))
         angle = self.np_random.uniform(*self.cube_angle)
         return r * np.cos(angle), r * np.sin(angle)
+
+    def snapshot(self):
+        """The sim state and the goal's target now, for `start_states`."""
+        state = np.empty(mujoco.mj_stateSize(self.model, _SNAPSHOT))
+        mujoco.mj_getState(self.model, self.data, state, _SNAPSHOT)
+        return state, self.goal.target.copy()
+
+    def set_start_prob(self, p):
+        self.start_prob = p
 
     def reset_model(self):
         qpos, qvel = self.init_qpos.copy(), self.init_qvel.copy()
@@ -127,18 +178,24 @@ class SO101PickEnv(SO101Env):
         self.reward.reset()
         self.data.mocap_pos[0] = self.goal.target
         self.set_state(qpos, qvel)
+        if self.start_states and self.np_random.random() < self.start_prob:
+            state, target = self.start_states[self.np_random.integers(len(self.start_states))]
+            mujoco.mj_setState(self.model, self.data, state, _SNAPSHOT)
+            mujoco.mj_forward(self.model, self.data)
+            self.goal.target = target.copy()
+            self.data.mocap_pos[0] = target
         return self._get_obs()
 
     def step(self, action):
         self._act(action)
-        state = self._cube_state()
+        self_collision, ground_collision = self._collisions()
+        state = self._cube_state(arm_on_floor=ground_collision, self_collision=self_collision)
         self.goal.update(state)
         reward, terms = self.reward(state, self.goal)
-        self_collision, ground_collision = self._collisions()
         info = dict(success=float(self.goal.success), reward_terms=terms, cube_to_goal=state.to(self.goal.target),
                     grasped=state.grasped, lifted=state.lifted, self_collision=self_collision,
                     ground_collision=ground_collision)
-        return self._get_obs(), float(reward), self.reward.terminates and self.goal.success, False, info
+        return self._get_obs(state), float(reward), self.reward.terminates and self.goal.success, False, info
 
 
 gym.register(id="SO101Pick-v0", entry_point=SO101PickEnv, max_episode_steps=200)

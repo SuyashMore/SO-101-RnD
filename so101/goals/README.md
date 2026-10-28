@@ -23,7 +23,8 @@ Success belongs to the goal, not the reward: every reward is judged the same way
 
 | Goal | Task | Done when | Rewards |
 |---|---|---|---|
-| `carry` | pick the cube up, take it to a point 5-15 cm in the air | held there still (< 5 cm/s, within 2 cm) for 10 steps | `sparse`, `dense`, `cost` |
+| `carry` | pick the cube up, take it to a point 5-15 cm in the air | held there still (< 5 cm/s, within 2 cm) for 10 steps | `sparse`, `dense`, `cost`, `staged` |
+| `lift` | pick the cube up off the floor; no target | held 5 cm up, both jaws on, for 5 steps | `simple` |
 
 Planned: `place` (pick it up and set it down at a spot), `pose` (move and turn it to a position and yaw).
 
@@ -34,8 +35,17 @@ Planned: `place` (pick it up and set it down at a spot), `pose` (move and turn i
 | `sparse` | 1 at the target, else 0 | no |
 | `dense` | 1 at the target, else (reach + grasped + place) / 4 | no |
 | `cost` | 0 while holding, else (reach + grasped + place) / 4 - 1; minus drag and arm-on-floor costs | yes |
+| `staged` | change in phi = stage + progress (reach, orient, pickup, move, hold), - 0.01; minus self-collision, drag and arm-on-floor costs | yes |
 
 `reach` and `place` are closeness, 1 - tanh(5 d), of the jaws to the cube and of the grasped cube to the target.
+
+`lift.simple`: per step, reach + grasped + 2 x height (while grasped, up to 5 cm) - 0.5 x self collision;
+fixed-length episodes. Like `carry.staged`, half its training resets start from scripted picks, decaying.
+
+`staged` stages: reach (jaws to the cube), orient (within 2 cm with the jaws open wider than the cube; no
+pitch asked for, side grasps work), pickup (both jaws on), move (lifted, cube to the target), hold. The
+task `carry.staged` also starts half its training resets from steps of scripted picks, decaying to none
+(see `so101.rl.make_env`), so the later stages get practice from the start.
 
 ## Design rules
 
