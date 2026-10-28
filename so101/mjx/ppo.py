@@ -53,7 +53,7 @@ class RunningStats(NamedTuple):
 
     @classmethod
     def create(cls, shape):
-        return cls(jp.zeros(shape), jp.ones(shape), jp.array(1e-4))
+        return cls(jp.zeros(shape), jp.ones(shape), jp.array(1e-4, jp.float32))
 
     def update(self, x):
         """Add batch `x` (this device's share; call inside shard_map, every device with an equal share)."""
@@ -174,7 +174,7 @@ class Trainer:
         zeros = jax.device_put(jp.zeros(self.cfg.n_envs), NamedSharding(self.mesh, P(AXIS)))
         ts = TrainState(params=params, opt_state=self.optimizer.init(params), obs_stats=self._init_stats(obs),
                         ret_stats=RunningStats.create(()), env_state=env_state, obs=obs, returns=zeros,
-                        ep_return=zeros, rng=rng, steps=jp.array(0))
+                        ep_return=zeros, rng=rng, steps=jp.array(0, jp.int32))
         if saved is not None:
             ts = ts._replace(params=saved["params"], opt_state=saved["opt_state"],
                              obs_stats=RunningStats(**saved["obs_stats"]), ret_stats=RunningStats(**saved["ret_stats"]),
@@ -288,7 +288,7 @@ class Trainer:
             return carry, dict(jax.lax.pmean(stats, AXIS), approx_kl=kl)
 
         (params, opt_state, _, n_updates), stats = jax.lax.scan(
-            minibatch, (ts.params, ts.opt_state, jp.array(True), jp.array(0)), idx)
+            minibatch, (ts.params, ts.opt_state, jp.array(True), jp.array(0, jp.int32)), idx)
         ts = ts._replace(params=params, opt_state=opt_state, rng=rng)
 
         ep = batch["ep"]

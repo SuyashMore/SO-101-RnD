@@ -67,7 +67,7 @@ def drag_cost(s, weight=0.25, start=0.02, full=0.1):
 
 
 def _new(target):
-    return GoalState(target=target, success=jp.array(False), held_for=jp.array(0, jp.int32), phi=jp.array(jp.nan))
+    return GoalState(target=target, success=jp.array(False), held_for=jp.array(0, jp.int32), phi=jp.array(jp.nan, jp.float32))
 
 
 # Goals: reset(goal, rng, sample_spot, cube) -> GoalState; update(goal, g, s) -> (GoalState, progress dict)

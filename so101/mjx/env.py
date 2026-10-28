@@ -142,7 +142,7 @@ class Env:
         else:
             target = self.targets[jax.random.randint(k_goal, (), 0, len(self.targets))]
             goal = GoalState(target=target, success=jp.array(False), held_for=jp.array(0, jp.int32),
-                             phi=jp.array(jp.nan))
+                             phi=jp.array(jp.nan, jp.float32))
         data = self._data0.replace(qpos=qpos, qvel=qvel, mocap_pos=goal.target[None])
         data = mjx.forward(self.mx, data)
         ik, pose = self.ik.reset(qpos[self.solver_qpos])

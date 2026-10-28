@@ -28,6 +28,7 @@ from tqdm.auto import tqdm
 
 from so101.mjx import ppo  # first: it has XLA expose the CPU's cores as devices
 from so101.mjx.env import Env, start_states_from
+from so101.mjx.model import PHYSICS
 from so101.rl import EVAL_SEED, TASKS, demo_states, format_stats, make_env
 
 
@@ -43,6 +44,8 @@ def main():
     p.add_argument("--steps", type=int, default=10_000_000, help="total env steps (with --resume, including the run's)")
     p.add_argument("--n-envs", type=int, default=2048 if accelerator else 32 * n_dev,
                    help="envs stepped together, split over the devices (default 2048 on a GPU, 32 per CPU core)")
+    p.add_argument("--physics", choices=PHYSICS, default="fast",
+                   help="physics preset (so101.mjx.model.PHYSICS): fast for training, match to train in the CPU sim's")
     p.add_argument("--n-steps", type=int, default=32, help="steps per env per update")
     p.add_argument("--batch-size", type=int, help="minibatch size (default n_envs * n_steps / 8)")
     p.add_argument("--epochs", type=int, default=5)
@@ -90,9 +93,9 @@ def main():
         start_states = start_states_from(demo_states(cpu, ScriptedPick(max_move=task.max_move), task.starts),
                                          cpu.unwrapped.model)
         cpu.close()
-    env = Env(args.task, start_states=start_states)
+    env = Env(args.task, start_states=start_states, physics=args.physics)
     trainer = ppo.Trainer(env, cfg)
-    print(f"{args.task}: {args.n_envs} envs x {args.n_steps} steps = {batch:,d} per update, over {n_dev} "
+    print(f"{args.task} ({args.physics} physics): {args.n_envs} envs x {args.n_steps} steps = {batch:,d} per update, over {n_dev} "
           f"{jax.devices()[0].platform.upper()} device(s)", flush=True)
 
     best = (-1.0, -math.inf)
