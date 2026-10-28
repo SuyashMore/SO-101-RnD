@@ -188,3 +188,35 @@ each an env plus the action space the policy acts in (tip-pose deltas, `TipActio
   `scripts.evaluate --model` picks `best`, `final` or a checkpoint by step count.
 - `--scripted` scores the scripted pick on a carry task: 100% success in ~110 steps (return 141 on
   `carry.dense`, -55 on `carry.cost`, 1.4 on `carry.staged`), the bar for a learned policy.
+
+## MJX
+
+The RL tasks also run in [MJX](https://mujoco.readthedocs.io/en/stable/mjx.html), MuJoCo in JAX: reset and
+step are pure functions, so thousands of envs step together on a GPU. The code is the same everywhere:
+JAX uses an NVIDIA GPU if it has one (Linux, see Setup) and the CPU otherwise, where `so101.mjx` has XLA
+expose each core as a device so the envs are split over all of them.
+
+```
+.venv/bin/python -m scripts.train_mjx --task reach --steps 2000000
+.venv/bin/python -m scripts.train_mjx --task carry.staged --steps 200000000
+.venv/bin/python -m scripts.train_mjx --resume runs/carry.staged-mjx-20261028-120000 --steps 400000000
+.venv/bin/python -m scripts.evaluate --run runs/carry.staged-mjx-20261028-120000 --render   # in the CPU sim
+.venv/bin/python -m scripts.check_mjx                                                       # the port vs the CPU sim
+```
+
+- Same tasks, obs, actions, rewards and success as the CPU envs: `so101.mjx.env.Env(task)` is built from the
+  CPU env and `TipActionWrapper` for the task and takes every setting from them, and each goal and reward
+  in `so101/goals` has a JAX twin in `so101/mjx/goals.py` (a new one needs a twin; `check_mjx` compares them).
+- What differs is collision geometry. MJX can't compile the arm's 13 collision meshes colliding with each
+  other, so `so101/mjx/model.py` swaps them for fitted capsules and keeps only the contacts that matter:
+  the cube with the floor, the jaw pads and the lower arm; the arm with the floor. Self-collision (for
+  the rewards that charge it) is checked once per control step on box fits of the meshes, outside the
+  physics; it agrees with the mesh model in 99% of random poses, arm-on-floor in 97.5%. The scripted
+  pick still succeeds in MJX (10/10, `check_mjx`).
+- `scripts.train_mjx` is PPO in JAX (`so101/mjx/ppo.py`) with the SB3 setup's policy, normalisation,
+  `target_kl`, `--min-std` and scripted start states, but 2048 envs x 32 steps per update on a GPU
+  (32 envs per core on the CPU). Rollout and update are one jitted function. Runs go in
+  `runs/<task>-mjx-<timestamp>/` (`config.json`, `tb/`, `checkpoints/<steps>.pkl`, `best.pkl` + `best.json`,
+  `final.pkl`); evals use 128 fixed episodes, not the CPU envs' seeds, so compare MJX runs with each other.
+- `scripts.evaluate --run` plays an MJX run's policy in the CPU sim (full meshes, float64): the check that
+  it transfers, and how to watch it.

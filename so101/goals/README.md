@@ -16,6 +16,10 @@ Every goal x reward is a training task, `<goal>.<reward>`:
 .venv/bin/python -m scripts.train --task carry.cost
 ```
 
+For training in MJX each goal and reward also has a JAX twin in `so101/mjx/goals.py`, configured from an
+instance of the class here; add one with a new goal or reward, and run `.venv/bin/python -m scripts.check_mjx
+--only rewards` to compare them.
+
 Success belongs to the goal, not the reward: every reward is judged the same way. A reward with
 `terminates = True` ends the episode on success.
 
