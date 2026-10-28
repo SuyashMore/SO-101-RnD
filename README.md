@@ -10,12 +10,16 @@ so101/
   env.py        load_model (adds gripper pads, see below) and SO101Env, the envs' shared base
   ik.py         TipSolver interface; damped least-squares IK for tip position (PositionIK) and pose (PoseIK)
   reach.py      SO101ReachEnv, registered as SO101Reach-v0
-  pick.py       SO101PickEnv: pick up the cube, registered as SO101Pick-v0
+  pick.py       SO101PickEnv: move the cube to a goal, registered as SO101Pick-v0
+  goals/        the goals (tasks) for it, each with rewards to compare: see so101/goals/README.md
   wrappers.py   TipActionWrapper: gripper tip pose (+ gripper opening) as the action, via a TipSolver
+  rl.py         RL tasks (env + action space), env factories, evaluate(), the eval callback
 scripts/
   control.py    drive the arm in the MuJoCo viewer
   scripted_pick.py  hand-written pick through the RL action space: checks SO101Pick-v0 is solvable
   scripted_toss.py  the same pick, then throws the cube straight up
+  train.py      train a PPO policy (Stable-Baselines3), with evals and checkpoints, into runs/
+  evaluate.py   score a trained policy, or the scripted pick, on fixed seeds; --render to watch it
 ```
 
 ## Setup
@@ -100,8 +104,10 @@ settings x, y, z, pitch, roll deltas and the gripper's open fraction.
 Obs (38; `so101.pick.OBS` has the slices by name): arm + gripper angles and velocities, grasp point (between
 the jaws), cube position / quaternion / velocity, grasp->cube, cube-vs-jaw yaw as sin/cos of 4x the
 difference (the cube repeats every 90 deg), jaw contact flags, goal, cube->goal.
-Reward: a sparse placeholder (1 per step with the cube within 2 cm of the goal). `info` has `success`,
-`cube_to_goal`, `grasped`, `self_collision`, `ground_collision`.
+Goal and reward: `goal="carry"` (default; hold the cube still at the red ball) and `reward="sparse"` (default),
+`"dense"` or `"cost"`, or your own: see [so101/goals/README.md](so101/goals/README.md). The goal decides
+`success`; the reward may end the episode on it. `info` has `success`, `reward_terms`, `cube_to_goal`,
+`grasped`, `lifted`, `self_collision`, `ground_collision`.
 
 ```
 .venv/bin/python -m scripts.scripted_pick
@@ -135,3 +141,35 @@ the fingers, so a held cube gets squeezed out. `so101.env.load_model` adds flat 
 inner faces and makes free bodies (the cube) collide with those instead of the two jaw meshes. Load scenes
 with it, not `MjModel.from_xml_path`. The scene also uses elliptic friction cones (`impratio=10`) and a stiff,
 grippy cube, all needed for a hold that doesn't slip.
+
+## RL
+
+PPO from [Stable-Baselines3](https://stable-baselines3.readthedocs.io), on the tasks in `so101.rl.TASKS`,
+each an env plus the action space the policy acts in (tip-pose deltas, `TipActionWrapper` in delta mode,
+2 cm / 0.1 rad per step):
+- `reach`: SO101Reach-v0, tip position only. A quick check that training works: 100% in ~100k steps (~1 min).
+- `<goal>.<reward>`: SO101Pick-v0 with that goal and reward (tip pose and gripper), for every goal and
+  reward in `so101/goals`: `carry.sparse`, `carry.dense`, `carry.cost`. A new reward file is a new task.
+
+```
+.venv/bin/python -m scripts.train --task reach --steps 500000
+.venv/bin/python -m scripts.train --task carry.cost --steps 20000000
+.venv/bin/python -m scripts.train --resume runs/carry.cost-20261028-120000 --steps 30000000   # carry on training
+.venv/bin/tensorboard --logdir runs
+.venv/bin/python -m scripts.evaluate --run runs/carry.cost-20261028-120000 --episodes 5 --render --speed 0.5
+.venv/bin/python -m scripts.evaluate --scripted --task carry.cost                              # the baseline
+```
+
+- Training runs 8 envs in parallel processes (`--n-envs`), with the obs normalised (`VecNormalize`; its
+  stats are saved next to each model and loaded with it).
+- A run's folder, `runs/<task>-<timestamp>/` (or `--name`), has its `config.json`, TensorBoard logs,
+  `checkpoints/` (every `--checkpoint-every` steps, and at the end or on Ctrl+C), `best_*` (best periodic
+  eval so far, score in `best.json`) and `final_*`. `--resume` continues from the newest checkpoint, up to
+  `--steps` in all.
+- Evaluation (`so101.rl.evaluate`) runs the deterministic policy on fixed seeds from 1000 up (training
+  never resets to them), the same during training (every `--eval-every` steps, `eval/*` in TensorBoard) and
+  in `scripts.evaluate`, so runs compare. It reports success (the goal's), grasped and lifted, mean return,
+  steps to success, collision steps, and the return split into the reward's terms.
+  `scripts.evaluate --model` picks `best`, `final` or a checkpoint by step count.
+- `--scripted` scores the scripted pick on a carry task: 100% success in ~110 steps (return 141 on
+  `carry.dense`, -61 on `carry.cost`), the bar for a learned policy.
