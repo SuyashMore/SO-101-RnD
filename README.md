@@ -220,3 +220,5 @@ expose each core as a device so the envs are split over all of them.
   `final.pkl`); evals use 128 fixed episodes, not the CPU envs' seeds, so compare MJX runs with each other.
 - `scripts.evaluate --run` plays an MJX run's policy in the CPU sim (full meshes, float64): the check that
   it transfers, and how to watch it.
+
+The real arms (LeRobot: calibration, teleop, recording) are in REAL.md and `scripts/real/`.
