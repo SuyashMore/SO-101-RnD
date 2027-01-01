@@ -95,3 +95,15 @@ python -m scripts.real.smooth_rollout \
 ## Troubleshooting
 
 - "Missing motor IDs 1-6": that arm's power adapter is unplugged (USB only powers the controller board).
+
+## Arm games
+
+Arm Blaster drives the leader's trigger motor as a gun trigger: return spring, recoil (H in the game switches it off). The laser also rumbles the wrist-roll motor very slightly.
+
+A runner and a shooting gallery played with the leader arm (the follower is not touched). Stop the server before teleop or recording: it holds the leader's port.
+
+```bash
+conda run -n lerobot --no-capture-output python -m scripts.real.game
+```
+
+Then open http://localhost:8790 (runner) or http://localhost:8790/shooter (shooter).
