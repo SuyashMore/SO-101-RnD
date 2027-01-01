@@ -74,21 +74,27 @@ ACT (ResNet-18 backbone, 100-step action chunks), batch size 32, on an NVIDIA GP
 |---|---|---|
 | `act_push_cube_70` | 70 | 50k |
 | `act_push_cube_82_ft` | 82 (70 + 12 recovery demos) | 15k more, fine-tuned |
+| `act_push_cube_101_ft` | 101 (82 + 19 from failing spots) | 15k more, fine-tuned |
+
+When merging datasets, pass `--operation.concatenate_videos=false`. Joining the videos once broke their
+timestamps and stopped training.
 
 ## Running the policy
 
 `scripts/real/smooth_rollout.py` is `lerobot-rollout` with a low-pass filter on the follower's commands
-(`SMOOTH_TAU`, seconds, default 0.15; 0 turns it off). Run it from the repo root:
+(`SMOOTH_TAU`, seconds, default 0.15; 0 turns it off). It also cross-fades from one ACT plan into the next
+(`BLEND_STEPS`, default 10; 0 turns it off). Rollout dataset names must start with `rollout_`.
+Run it from the repo root:
 
 ```
 python -m scripts.real.smooth_rollout \
   --strategy.type=sentry --device=mps \
-  --policy.path=$HOME/robotics/models/act_push_cube_82_ft --policy.device=mps --policy.n_action_steps=30 \
+  --policy.path=$HOME/robotics/models/act_push_cube_101_ft --policy.device=mps --policy.n_action_steps=30 \
   --robot.type=so101_follower --robot.port=/dev/tty.usbmodem5C931524351 --robot.id=follower \
   --robot.max_relative_target=15.0 \
   --robot.cameras="{top: {type: opencv, index_or_path: 0, width: 640, height: 480, fps: 30}}" \
   --task="Push the orange cube onto the white sticker" --duration=60 --display_data=true \
-  --dataset.repo_id=local/rollout_82 --dataset.single_task="Push the orange cube onto the white sticker" \
+  --dataset.repo_id=local/rollout_101 --dataset.single_task="Push the orange cube onto the white sticker" \
   --dataset.push_to_hub=false
 ```
 

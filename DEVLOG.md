@@ -9,9 +9,10 @@ commit messages. Success counts on the real arm are informal, read from sampled 
 ## Where things stand
 
 - **Task:** push an orange cube into a square taped on the desk, using one top camera.
-- **Best setup:** `act_push_cube_82_ft`, `n_action_steps=30`, `SMOOTH_TAU=0.15`, `max_relative_target=15`,
-  60 second runs. 11 of 20 runs of up to a minute succeeded (settings varied between those runs).
-- **Next:** 15 demos aimed at the failing spots, then another fine-tune.
+- **Latest model:** `act_push_cube_101_ft`, `n_action_steps=30`, `SMOOTH_TAU=0.15`, 10-step plan
+  cross-fade, `max_relative_target=15`. 5 clear successes and 1 borderline on 10 fixed spots (90 s runs).
+  It has not been compared with the previous model on those spots.
+- **Next:** demos from the lower and near-base area, then train from scratch on everything.
 
 ## 28 October 2026: simulation and RL
 
@@ -158,6 +159,20 @@ A side project with haptic triggers, now in its own repo:
 |---|---|
 | `lerobot-record` stopped with 0 episodes, leader reported no motors | Likely no power on the leader. **Open** until a recording succeeds |
 | Empty dataset folders left by failed starts | Harmless; each attempt gets a new name |
+
+## 1 January (evening): fix demos and third round
+
+Recorded 21 more demos aimed at the failing spots. 19 were kept (one ran out of time, one never moved),
+giving `push_cube_101` (101 episodes, 45,348 frames), fine-tuned from `act_push_cube_82_ft` for 15k steps.
+
+| Problem | Cause | Resolution |
+|---|---|---|
+| Training stopped at startup with `FrameTimestampError` | Joining videos during the merge left one file with a timestamp jump (23,309 s instead of 726 s) | **Fixed:** merge with `--operation.concatenate_videos=false`, then decode frames from every episode before copying |
+| Jitter about every second on the arm | The command jumps when a new 30-step plan starts (up to 22 degrees) | **Fix added, used in the 10-spot test** (jumps not re-measured on the arm): cross-fade over 10 steps in `smooth_rollout.py`. Replaying recorded frames, the largest switch jump fell from 18 to 37 degrees down to 2 to 3 |
+
+First fixed-spot test of `act_push_cube_101_ft` (10 runs, 90 s, cross-fade on): 5 clear successes and one
+borderline finish on the corner tape. Starts close to the square: 5 of 5 (counting the borderline one). Starts
+lower or near the base: 1 of 5. **Open.** The old model has not been run on the same spots.
 
 ## Lessons
 
