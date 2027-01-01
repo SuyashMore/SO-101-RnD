@@ -1,6 +1,6 @@
-# Q-07
+# SO-101 RnD
 
-MuJoCo sim of the SO-101 arm. Layout and commands are in README.md.
+MuJoCo sim of the SO-101 arm. Layout and commands are in SIM.md.
 
 - Run scripts as modules from the repo root, e.g. `.venv/bin/mjpython -m scripts.control`.
 - The live viewer (`launch_passive`) needs `mjpython` on macOS; `--sliders` uses plain `python`.

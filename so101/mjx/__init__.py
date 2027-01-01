@@ -1,4 +1,4 @@
-"""MJX (JAX) version of the sim, for training on a GPU: see README.md, "MJX".
+"""MJX (JAX) version of the sim, for training on a GPU: see SIM.md, "MJX".
 
 XLA runs a batch of MJX envs on one CPU core, so before JAX starts, have it expose each core as a device:
 so101.mjx.ppo splits the envs over the devices (only when training on the CPU; with a GPU, JAX uses the
