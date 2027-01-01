@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What went wrong so far | SO-101 RnD</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header><a href="../index.html">SO-101 RnD</a><a href="https://github.com/SuyashMore/SO-101-RnD">GitHub</a></header>
+<main>
+<p class="date">2027-01-01</p>
+<h1>What went wrong so far</h1>
+<p>The failures and snags behind the other posts, with what fixed them, or didn't.</p>
+
+<h2>Where the policy fails</h2>
+<ul>
+<li>It stalls at the square's right edge: the cube is nearly in, but the arm hovers and nudges without getting behind it. This is the most common failure.</li>
+<li>Just right of the square's far corner is a weak spot: 2 of 9 starts there worked, against 9 of 16 elsewhere.</li>
+<li>Once stuck, longer runs rarely rescue it. Resetting after about a minute is better.</li>
+<li>It notices a miss late, because it acts on an old plan until the next look at the camera.</li>
+</ul>
+<figure><svg class="diagram" viewBox="0 0 360 186" role="img" aria-label="The longer the policy waits before looking at the camera again, the longer a miss goes unnoticed"><text x="20" y="26" class="n l">looks every 100 steps (3.3 s)</text><path class="axis" d="M20 42h320"/><rect class="blind" x="52" y="34" width="288" height="16"/><circle class="look" cx="20" cy="42" r="4"/><circle class="look" cx="340" cy="42" r="4"/><path class="miss" d="M48 38l8 8m0 -8l-8 8"/><text x="20" y="82" class="n l">looks every 30 steps (1 s)</text><path class="axis" d="M20 98h320"/><rect class="blind" x="52" y="90" width="64" height="16"/><circle class="look" cx="20" cy="98" r="4"/><circle class="look" cx="116" cy="98" r="4"/><circle class="look" cx="212" cy="98" r="4"/><circle class="look" cx="308" cy="98" r="4"/><path class="miss" d="M48 94l8 8m0 -8l-8 8"/><text x="20" y="138" class="n l">looks every 15 steps (0.5 s)</text><path class="axis" d="M20 154h320"/><rect class="blind" x="52" y="146" width="16" height="16"/><circle class="look" cx="20" cy="154" r="4"/><circle class="look" cx="68" cy="154" r="4"/><circle class="look" cx="116" cy="154" r="4"/><circle class="look" cx="164" cy="154" r="4"/><circle class="look" cx="212" cy="154" r="4"/><circle class="look" cx="260" cy="154" r="4"/><circle class="look" cx="308" cy="154" r="4"/><path class="miss" d="M48 150l8 8m0 -8l-8 8"/><path class="head" d="M20 20v152"/></svg><figcaption>Dots are camera looks, the cross is a miss, and the shaded part is how long it goes unnoticed. 30 steps has worked best; 15 reacted sooner but hovered.</figcaption></figure>
+<p>These are informal counts read from sampled video frames, with settings that varied between runs:</p>
+<div class="scroll"><table><tr><th>Model</th><th>Cube ended in the square</th></tr><tr><td>70 episodes, 40k steps</td><td>3 of 7</td></tr><tr><td>70 episodes, 50k steps</td><td>2 of 9</td></tr><tr><td>82 episodes, fine-tuned</td><td>11 of 20 (runs up to a minute)</td></tr></table></div>
+<p>The cube positions differed between models, so the rows are not a fair comparison.</p>
+<figure><img src="../media/act_miss.gif" alt="A miss with the cube near the base" loading="lazy"><figcaption>A miss: the cube near the base is left behind.</figcaption></figure>
+<h2>Training and running the policy</h2>
+<div class="scroll"><table><tr><th>Problem</th><th>What happened</th></tr><tr><td>The 5-episode model ignored the cube</td><td>It learned the general motion but didn't aim. More demos were needed, not settings.</td></tr><tr><td>Jerks of up to 36&deg; between plans</td><td>Temporal ensembling (0.01) removed them, but on the 30k model it watered down the reach and the arm hovered. Turned off.</td></tr><tr><td>Re-planning every frame</td><td>Janky and too slow.</td></tr><tr><td>Re-planning every 100 steps</td><td>Took about 3 seconds to react to a miss. 30 steps (1 second) has worked best; 15 started slowly and hovered.</td></tr><tr><td>Motion still jumpy</td><td>A low-pass filter on the motor commands removes sudden jumps, but doesn't stop the arm changing its mind.</td></tr><tr><td>Poor recovery after a miss</td><td>The demos mostly went right first time. Added 12 recovery demos and fine-tuned.</td></tr><tr><td>Uneven start positions</td><td>The early demos had none above the square or towards the bottom left.</td></tr></table></div>
+<h2>Sim as a validation step</h2>
+<p>I wanted to score trained models in MuJoCo. The camera view matched to about 3 pixels, but replaying real demos put the cube in the square in only 17 of 41 held-out cases, although they worked on the desk. It typically ended about 8 cm from where it really did, so I did not score any model there. The square, cube and camera height were estimated rather than measured, which is the first thing to fix.</p>
+<h2>Hardware and setup</h2>
+<div class="scroll"><table><tr><th>Problem</th><th>Cause and fix</th></tr><tr><td>"Missing motor IDs 1-6"</td><td>The arm's power adapter was not connected. USB only powers the controller board.</td></tr><tr><td>Follower lagged the leader</td><td><code>max_relative_target=5</code> was too tight. 15 fixed it.</td></tr><tr><td>Arms far apart before teleop</td><td>Up to 130&deg; on one joint, so the follower would have swung. Check both poses first.</td></tr><tr><td>No picture from the webcam</td><td>The app running the commands had no macOS camera permission. Run camera commands in Terminal.</td></tr><tr><td>First camera position</td><td>Too low: hard to judge depth, and much of the frame was wall. Moved higher, looking down.</td></tr><tr><td>Fast demos</td><td>The follower fell about 40&deg; behind. Slower, 12-18 second episodes are better.</td></tr></table></div>
+<h2>Sim and RL</h2>
+<ul>
+<li>The jaws' collision hulls squeezed the cube out. Flat pads on the inner faces fixed it.</li>
+<li>PPO never closed the gripper: the action mean had drifted out of range. Update steps were also too large and the exploration noise collapsed. All three needed fixing.</li>
+<li>MJX could not compile the full collision meshes, so the GPU version uses capsules.</li>
+</ul>
+<h2>Side quest: a game on the leader arm</h2>
+<p>A browser shooting game that drives the trigger motor for recoil (code not in the repo yet).</p>
+<ul>
+<li>The recoil kicked the trigger open, which broke rapid fire and looked like firing with an open trigger.</li>
+<li>The vibration cut out: one bug, plus overload protection tripping on temperature (50&deg;C) and supply voltage dips to 3.7 V from a normal 5.1 V. The voltage dips are still unexplained.</li>
+</ul>
+</main>
+<footer>Notes from tinkering with an SO-101 robot arm.</footer>
+</body>
+</html>

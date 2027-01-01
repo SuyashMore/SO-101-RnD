@@ -14,7 +14,16 @@ Experiments with the [SO-101](https://github.com/TheRobotStudio/SO-ARM100) arm: 
 - **Sim:** reach, pick and toss work; PPO solves reaching and grasp-and-lift.
 - **Real arms:** calibrated, teleoperation and recording working.
 - **Imitation:** an ACT policy trained on 82 demos pushes a cube into a square from some start positions.
-  Its success rate has not been measured yet.
+  Informally 11 of 20 runs; no controlled measurement yet.
+- **Known problems:** see [What went wrong so far](https://suyashmore.github.io/SO-101-RnD/posts/what-went-wrong.html).
+
+## How the imitation policy runs
+
+```mermaid
+flowchart LR
+  A[Teleoperation] --> B[82 demo episodes] --> C[ACT training<br/>GPU PC] --> D[Policy on the Mac] --> E[Low-pass filter] --> F[Follower arm]
+  F -- camera --> D
+```
 
 ## Layout
 

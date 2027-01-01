@@ -10,3 +10,21 @@ a { color: var(--link); } header a { text-decoration: none; }
 figure { margin: 1.5rem 0; } img { width: 100%; height: auto; border-radius: 6px; display: block; }
 figcaption { margin-top: .4rem; } code { font-size: .9em; overflow-wrap: anywhere; }
 footer { border-top: 1px solid var(--line); margin-top: 3rem; padding-top: .75rem; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; line-height: 1.45; }
+th, td { text-align: left; vertical-align: top; padding: .45rem .6rem .45rem 0; border-bottom: 1px solid var(--line); }
+.diagram { width: 100%; max-width: 30rem; display: block; margin: 0 auto; font-family: system-ui, sans-serif; }
+.diagram rect { fill: none; stroke: var(--line); stroke-width: 1.5; }
+.diagram text { fill: var(--fg); font-size: 12px; text-anchor: middle; }
+.diagram .t { font-weight: 600; font-size: 13px; }
+.diagram .n { fill: var(--dim); font-size: 11px; }
+.diagram .l { text-anchor: start; }
+.diagram .flow { fill: none; stroke: var(--link); stroke-width: 2; stroke-dasharray: 5 5; animation: flow .8s linear infinite; }
+.diagram .axis { stroke: var(--line); stroke-width: 2; }
+.diagram rect.blind { fill: var(--link); opacity: .22; stroke: none; }
+.diagram .look { fill: var(--fg); }
+.diagram .miss { stroke: var(--link); stroke-width: 2.5; }
+.diagram .head { stroke: var(--dim); stroke-width: 1.5; animation: sweep 5s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -10; } }
+@keyframes sweep { to { transform: translateX(320px); } }
+@media (prefers-reduced-motion: reduce) { .diagram .flow { animation: none; } .diagram .head { display: none; } }
