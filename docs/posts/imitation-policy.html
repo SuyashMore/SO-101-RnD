@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>First imitation policy: pushing a cube into a square | SO-101 RnD</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header><a href="../index.html">SO-101 RnD</a><a href="https://github.com/SuyashMore/SO-101-RnD">GitHub</a></header>
+<main>
+<p class="date">2027-01-01</p>
+<h1>First imitation policy: pushing a cube into a square</h1>
+
+<p>The task: push an orange cube into a square taped on the desk. The policy sees one webcam and the joint positions, nothing else.</p>
+<figure><img src="../media/act_success_1.gif" alt="The policy on the real arm, 3x speed." loading="lazy"><figcaption>The policy on the real arm, 3x speed.</figcaption></figure>
+<figure><img src="../media/act_success_2.gif" alt="Another run from a different start, 3x speed." loading="lazy"><figcaption>Another run from a different start, 3x speed.</figcaption></figure>
+<h2>Data</h2>
+<p>I recorded demonstrations by driving the follower arm with the leader arm, at 30 fps with a Logitech C925e on a tripod. First 50 episodes, then 20 more for 70.</p>
+<figure><img src="../media/teleop_demo.gif" alt="Teleoperated demonstrations, 3x speed." loading="lazy"><figcaption>Teleoperated demonstrations, 3x speed.</figcaption></figure>
+<h2>Training</h2>
+<p>The model is <a href="https://huggingface.co/docs/lerobot/act">ACT</a> from LeRobot, with a ResNet-18 backbone and action chunks of 100 steps. It trained for 50k steps at batch size 32 on an RTX 4070 Ti SUPER, then ran on the Mac.</p>
+<p>The 40k and 50k checkpoints succeeded when the cube started near the square. I recorded 12 more demos that recover from bad positions (82 episodes, about 35,000 frames) and fine-tuned for 15k steps. The clips here are from that model, with a low-pass filter on the motor commands to smooth the motion.</p>
+<h2>Where it fails</h2>
+<figure><img src="../media/act_miss.gif" alt="A miss: the cube near the base is left behind. 3x speed, first part of the run." loading="lazy"><figcaption>A miss: the cube near the base is left behind. 3x speed, first part of the run.</figcaption></figure>
+<figure><img src="../media/act_two_cubes.gif" alt="Two cubes on the desk: it moves one and ignores the other. 3x speed, first part of the run." loading="lazy"><figcaption>Two cubes on the desk: it moves one and ignores the other. 3x speed, first part of the run.</figcaption></figure>
+<h2>Next</h2>
+<p>Measure the success rate properly over a fixed set of start positions. Until then I have no number to quote.</p>
+</main>
+<footer>Notes from tinkering with an SO-101 robot arm.</footer>
+</body>
+</html>

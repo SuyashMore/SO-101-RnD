@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bringing up the real arms | SO-101 RnD</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header><a href="../index.html">SO-101 RnD</a><a href="https://github.com/SuyashMore/SO-101-RnD">GitHub</a></header>
+<main>
+<p class="date">2026-12-27</p>
+<h1>Bringing up the real arms</h1>
+
+<p>Two SO-101 arms, a leader I move by hand and a follower that copies it, driven with <a href="https://github.com/huggingface/lerobot">LeRobot</a> on macOS.</p>
+<figure><img src="../media/setup.jpg" alt="The webcam's view: follower arm, cube and target square." loading="lazy"><figcaption>The webcam's view: follower arm, cube and target square.</figcaption></figure>
+<ul>
+<li>I checked both calibrations by mirroring each real arm into the MuJoCo model.</li>
+<li><code>max_relative_target</code> limits how far ahead of itself the follower can be commanded. At 5 it lagged badly; 15 works well.</li>
+<li>The follower goes limp when teleoperation stops, so fold it first.</li>
+<li>"Missing motor IDs 1-6" meant the power adapter was unplugged. USB only powers the controller board.</li>
+</ul>
+<p>Commands are in <a href="https://github.com/SuyashMore/SO-101-RnD/blob/main/REAL.md">REAL.md</a>.</p>
+</main>
+<footer>Notes from tinkering with an SO-101 robot arm.</footer>
+</body>
+</html>

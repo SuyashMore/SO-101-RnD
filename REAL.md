@@ -47,9 +47,10 @@ lerobot-teleoperate \
 - `max_relative_target` caps how far ahead of its position the follower is commanded. 5 made it lag; 15 works well.
 - Run camera commands in Apple's Terminal: the Claude app has no macOS camera permission.
 
-## Recording a test set (not done yet)
+## Recording demonstrations
 
-Five episodes to check framing and timing before recording 50.
+Task: push the orange cube into a square taped on the desk. (The dataset's task text still says
+"white sticker", the first target.)
 
 ```
 lerobot-record \
@@ -58,13 +59,38 @@ lerobot-record \
   --robot.cameras="{top: {type: opencv, index_or_path: 0, width: 640, height: 480, fps: 30}}" \
   --teleop.type=so101_leader --teleop.port=/dev/tty.usbmodem5C931314921 --teleop.id=leader \
   --display_data=true \
-  --dataset.repo_id=local/pick_blue_test \
-  --dataset.single_task="Pick up the blue object and put it in the box" \
-  --dataset.num_episodes=5 --dataset.episode_time_s=30 --dataset.reset_time_s=15 \
-  --dataset.push_to_hub=false
+  --dataset.repo_id=local/push_cube \
+  --dataset.single_task="Push the orange cube onto the white sticker" \
+  --dataset.num_episodes=50 --dataset.push_to_hub=false
 ```
 
 Keys: `n` next episode, `r` record it again, `q` quit.
+
+## Training
+
+ACT (ResNet-18 backbone, 100-step action chunks), batch size 32, on an NVIDIA GPU.
+
+| Model | Episodes | Steps |
+|---|---|---|
+| `act_push_cube_70` | 70 | 50k |
+| `act_push_cube_82_ft` | 82 (70 + 12 recovery demos) | 15k more, fine-tuned |
+
+## Running the policy
+
+`scripts/real/smooth_rollout.py` is `lerobot-rollout` with a low-pass filter on the follower's commands
+(`SMOOTH_TAU`, seconds, default 0.15; 0 turns it off). Run it from the repo root:
+
+```
+python -m scripts.real.smooth_rollout \
+  --strategy.type=sentry --device=mps \
+  --policy.path=$HOME/robotics/models/act_push_cube_82_ft --policy.device=mps --policy.n_action_steps=30 \
+  --robot.type=so101_follower --robot.port=/dev/tty.usbmodem5C931524351 --robot.id=follower \
+  --robot.max_relative_target=15.0 \
+  --robot.cameras="{top: {type: opencv, index_or_path: 0, width: 640, height: 480, fps: 30}}" \
+  --task="Push the orange cube onto the white sticker" --duration=60 --display_data=true \
+  --dataset.repo_id=local/rollout_82 --dataset.single_task="Push the orange cube onto the white sticker" \
+  --dataset.push_to_hub=false
+```
 
 ## Troubleshooting
 

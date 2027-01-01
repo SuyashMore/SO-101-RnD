@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A MuJoCo sim of the SO-101 | SO-101 RnD</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header><a href="../index.html">SO-101 RnD</a><a href="https://github.com/SuyashMore/SO-101-RnD">GitHub</a></header>
+<main>
+<p class="date">2026-10-28</p>
+<h1>A MuJoCo sim of the SO-101</h1>
+
+<p>Before touching hardware I built the arm in <a href="https://mujoco.org">MuJoCo</a>, with damped least-squares IK and Gymnasium environments for reaching and picking up a cube.</p>
+<figure><img src="../media/sim_toss.gif" alt="A scripted pick and toss, in real time." loading="lazy"><figcaption>A scripted pick and toss, in real time.</figcaption></figure>
+<h2>Results in sim</h2>
+<ul>
+<li>A scripted pick, limited to the same observations and actions as a policy, succeeds in 100% of 200 episodes.</li>
+<li>The scripted toss does the same over 200 episodes.</li>
+<li>PPO solves reaching in about 100k steps, and "grasp and hold 5 cm up" in about 6M steps (50 eval episodes).</li>
+</ul>
+<h2>What it took</h2>
+<ul>
+<li>MuJoCo collides meshes as convex hulls, which squeezed the cube out of the jaws. Flat pads on the inner faces fixed it.</li>
+<li>For PPO: keep the action mean inside the action range, stop updates early on high KL, and put a floor under the action noise.</li>
+<li>The tasks are ported to MJX (JAX) so thousands of environments can step at once on a GPU.</li>
+</ul>
+<p>I use the sim to check things, not to train the real robot's policy: that one learns from real demos only.</p>
+</main>
+<footer>Notes from tinkering with an SO-101 robot arm.</footer>
+</body>
+</html>

@@ -1,0 +1,12 @@
+:root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fdfdfc; --dim: #6e6e73; --line: #e3e3e0; --link: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --fg: #e8e8e6; --bg: #151515; --dim: #9a9a9e; --line: #2c2c2c; --link: #ff8a80; } }
+body { max-width: 40rem; margin: 0 auto; padding: 1.5rem 1.25rem 3rem; font: 1.05rem/1.65 Charter, Georgia, serif; color: var(--fg); background: var(--bg); }
+header { display: flex; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: .75rem; }
+header, .date, figcaption, footer { font-family: system-ui, sans-serif; font-size: .85rem; }
+h1 { line-height: 1.25; margin: .25rem 0 1rem; } h2 { font-size: 1.25rem; line-height: 1.3; margin: 2rem 0 .5rem; }
+article { border-top: 1px solid var(--line); padding-top: 1rem; } article h2 { margin: 0; }
+.date, figcaption, footer { color: var(--dim); } .date { margin: 1.5rem 0 0; }
+a { color: var(--link); } header a { text-decoration: none; }
+figure { margin: 1.5rem 0; } img { width: 100%; height: auto; border-radius: 6px; display: block; }
+figcaption { margin-top: .4rem; } code { font-size: .9em; overflow-wrap: anywhere; }
+footer { border-top: 1px solid var(--line); margin-top: 3rem; padding-top: .75rem; }

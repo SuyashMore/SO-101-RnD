@@ -1,7 +1,22 @@
-# Q-07
+# SO-101 RnD
 
-MuJoCo simulation of the [SO-101](https://github.com/TheRobotStudio/SO-ARM100) arm: inverse kinematics,
-interactive control and a gymnasium reach env.
+Experiments with the [SO-101](https://github.com/TheRobotStudio/SO-ARM100) arm: a MuJoCo simulation
+(inverse kinematics, gymnasium envs, PPO) and real leader/follower arms running a learned imitation policy.
+
+**[Blog: progress so far](https://suyashmore.github.io/SO-101-RnD/)**
+
+| Learned policy on the real arm | Scripted pick and toss in sim |
+|---|---|
+| ![ACT policy pushing a cube into a taped square](docs/media/act_success_1.gif) | ![Simulated arm tossing a cube](docs/media/sim_toss.gif) |
+
+## Status
+
+- **Sim:** reach, pick and toss work; PPO solves reaching and grasp-and-lift.
+- **Real arms:** calibrated, teleoperation and recording working.
+- **Imitation:** an ACT policy trained on 82 demos pushes a cube into a square from some start positions.
+  Its success rate has not been measured yet.
+
+## Layout
 
 ```
 so101/
@@ -28,6 +43,9 @@ scripts/
   train_mjx.py  the same in MJX: thousands of envs at once, on a GPU if there is one
   evaluate.py   score a trained policy (either kind), or the scripted pick, on fixed seeds; --render to watch it
   check_mjx.py  check the MJX port against the CPU sim
+  real/         the real arms: pose checks, sim mirroring, smoothed policy rollout (see REAL.md)
+calibration/    backup of the real arms' calibration
+docs/           the blog (GitHub Pages)
 ```
 
 ## Setup
@@ -221,4 +239,6 @@ expose each core as a device so the envs are split over all of them.
 - `scripts.evaluate --run` plays an MJX run's policy in the CPU sim (full meshes, float64): the check that
   it transfers, and how to watch it.
 
-The real arms (LeRobot: calibration, teleop, recording) are in REAL.md and `scripts/real/`.
+## Real arms
+
+Calibration, teleoperation, recording, training and rollout with LeRobot are in [REAL.md](REAL.md).
